@@ -14,6 +14,7 @@ import { HCI } from '../types';
 import { HCI as HCI_ANNOTATIONS } from '../config/labels-annotations';
 import HarvesterVmState from '../formatters/HarvesterVmState';
 import ConsoleBar from '../components/VMConsoleBar';
+import CLONE_PROGRESS_MIXIN from '../mixins/vm-clone-progress';
 
 const ENCRYPTED_VOLUME_TOOLTIP_KEYS = {
   all:     'harvester.virtualMachine.volume.lockTooltip.all',
@@ -36,6 +37,8 @@ export default {
     IconMessage,
     PaginatedResourceTable
   },
+
+  mixins: [CLONE_PROGRESS_MIXIN],
 
   props: {
     schema: {
@@ -110,6 +113,14 @@ export default {
 
         return restore && !restore.fromSnapshot && !restore.isComplete;
       });
+    },
+
+    cloneProgressVMs() {
+      return this.vms;
+    },
+
+    hasCloneInProgress() {
+      return this.vms.some((vm) => vm.cloneProgress?.percentage !== undefined);
     },
 
     restartRequiredVMs() {
@@ -208,7 +219,8 @@ export default {
       await allHash(hash);
     },
 
-    // The node column only when the cluster's nodes can be seen, the restore progress only while a backup is restored
+    // The node column only when the cluster's nodes can be seen, the restore progress only while a backup is restored and
+    // the clone progress only while a VM is cloned
     applicableColumns(headers) {
       return headers.filter(({ name }) => {
         if (name === 'node') {
@@ -217,6 +229,10 @@ export default {
 
         if (name === 'restoreProgress') {
           return this.hasBackUpRestoreInProgress;
+        }
+
+        if (name === 'cloneProgress') {
+          return this.hasCloneInProgress;
         }
 
         return true;
