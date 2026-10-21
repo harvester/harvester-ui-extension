@@ -91,6 +91,8 @@ const FEATURE_FLAGS = {
     'vmListPagination',
     'kubeovnBgp',
     'thirdPartyVMBackup',
+  ],
+  'v1.11.0': [
     'longhornV2RdmaTransport',
   ],
 };
