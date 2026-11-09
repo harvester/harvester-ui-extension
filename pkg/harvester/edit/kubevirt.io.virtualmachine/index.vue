@@ -23,7 +23,7 @@ import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations
 import { INTERNAL_STORAGE_CLASS } from '../../config/types';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
-import { parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD } from '@pkg/utils/vm';
+import { parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged } from '@pkg/utils/vm';
 import VM_MIXIN from '../../mixins/harvester-vm';
 import { HCI } from '../../types';
 import RestartVMDialog from '../../dialog/RestartVMDialog';
@@ -589,7 +589,7 @@ export default {
     },
 
     _shouldPromptRestart(oldVM, newVM) {
-      const specChanged = !isEqual(oldVM?.spec, newVM?.spec);
+      const specChanged = isVMSpecChanged(oldVM, newVM);
 
       // check if the disk defined in annotations has changed, ignoring storage size
       const oldDisks = parseVolumeClaimTemplates(oldVM);
