@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     env:
-      REVIEWERS: "a110605,houhoucoop"
+      REVIEWERS: "houhoucoop"
     permissions:
       actions: read
       pull-requests: write
