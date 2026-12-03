@@ -91,4 +91,43 @@ describe('page: kubevirt.io.virtualmachine edit', () => {
       expect(shouldPrompt(oldVM, newVM)).toBe(true);
     });
   });
+
+  describe('validateCPUMemory', () => {
+    function validate({
+      cpu = 2, memory = '4Gi', maxCpu = 4, maxMemory = '8Gi', cpuMemoryHotplugEnabled = true
+    } = {}) {
+      const form = {
+        cpu, memory, maxCpu, maxMemory, cpuMemoryHotplugEnabled, errors: [], t: (key) => key
+      };
+
+      HarvesterEditVM.methods.validateCPUMemory.call(form);
+
+      return form.errors;
+    }
+
+    it('should allow CPU and memory up to their maximums', () => {
+      expect(validate()).toStrictEqual([]);
+      expect(validate({ cpu: 4, memory: '8Gi' })).toStrictEqual([]);
+    });
+
+    it('should block CPU above the maximum CPU', () => {
+      expect(validate({ cpu: 6 })).toStrictEqual(['harvester.virtualMachine.hotplug.exceedsMaximum']);
+    });
+
+    it('should compare memory with its unit', () => {
+      expect(validate({ memory: '9Gi' })).toStrictEqual(['harvester.virtualMachine.hotplug.exceedsMaximum']);
+      expect(validate({ memory: '8192Mi' })).toStrictEqual([]);
+      expect(validate({ memory: '8193Mi' })).toStrictEqual(['harvester.virtualMachine.hotplug.exceedsMaximum']);
+    });
+
+    it('should report both CPU and memory above their maximums', () => {
+      expect(validate({ cpu: 6, memory: '16Gi' })).toHaveLength(2);
+    });
+
+    it('should not check the maximums without hotplug', () => {
+      expect(validate({
+        cpu: 6, memory: '16Gi', maxCpu: '', maxMemory: null, cpuMemoryHotplugEnabled: false
+      })).toStrictEqual([]);
+    });
+  });
 });

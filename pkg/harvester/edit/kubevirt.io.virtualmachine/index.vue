@@ -408,6 +408,26 @@ export default {
       if ((!memory)) {
         this.errors.push(this.t('validation.required', { key: this.t('harvester.virtualMachine.input.memory') }, true));
       }
+
+      if (!this.cpuMemoryHotplugEnabled) {
+        return;
+      }
+
+      // KubeVirt rejects sockets above maxSockets and guest memory above maxGuest. While the VM runs the form keeps
+      // the maximums, so a larger value needs a smaller request or a higher maximum, which applies after a restart
+      const { maxCpu, maxMemory } = this;
+
+      if (cpu && maxCpu && Number(cpu) > Number(maxCpu)) {
+        this.errors.push(this.t('harvester.virtualMachine.hotplug.exceedsMaximum', {
+          key: this.t('harvester.virtualMachine.input.cpu'), max: this.t('harvester.virtualMachine.input.maxCpu'), value: `${ maxCpu } C`
+        }, true));
+      }
+
+      if (memory && maxMemory && parseSi(memory) > parseSi(maxMemory)) {
+        this.errors.push(this.t('harvester.virtualMachine.hotplug.exceedsMaximum', {
+          key: this.t('harvester.virtualMachine.input.memory'), max: this.t('harvester.virtualMachine.input.maxMemory'), value: maxMemory
+        }, true));
+      }
     },
 
     validateWindowsSysprep() {

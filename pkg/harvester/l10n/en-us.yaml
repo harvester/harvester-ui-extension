@@ -749,6 +749,7 @@ harvester:
       title: Enable CPU and memory hotplug
       tooltip: The default maximum CPU and maximum memory are {hotPlugTimes} times based on CPU and memory.
       restartVMMessage: Restart action is required for the virtual machine configuration change to take effect
+      exceedsMaximum: '"{key}" must be equal or lower than "{max}" ({value}). Please lower "{key}" or raise "{max}", which takes effect after a restart.'
     hotUnplug:
       actionLabel: Detach
       detachVolume:
