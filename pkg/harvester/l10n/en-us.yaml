@@ -978,6 +978,7 @@ harvester:
       userTips: The user to be added must already exist; otherwise, the credentials will not take effect.
       duplicatedUser: User already exists.
       invalidUser: Invalid Username.
+      secretNameTooLong: 'The Secret name "{ name }" is longer than { max } characters, so the virtual machine cannot start (KubeVirt adds an "-access-cred" suffix that must fit in 63 characters). Remove this credential and save the virtual machine. If it is stopped, start it without this credential. Once the guest agent connects, edit the virtual machine and add the credential again to generate a shorter name.'
     input:
       name: Name
       cpu: CPU

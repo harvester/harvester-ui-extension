@@ -1,3 +1,4 @@
+import { randomStr } from '@shell/utils/string';
 import { sharedComputed } from './shared-computed';
 import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations';
 
@@ -12,6 +13,38 @@ export function parseVolumeClaimTemplates(data) {
 }
 
 export const EMPTY_IMAGE = 'EMPTY_IMAGE';
+
+// KubeVirt mounts each access credential Secret into virt-launcher as a volume named
+// `<secretName>-access-cred` without truncating it (kubevirt/kubevirt#16277). Volume names
+// must be DNS-1123 labels (max 63 chars), so the Secret name must leave room for the suffix.
+export const ACCESS_CREDENTIAL_VOLUME_SUFFIX = '-access-cred';
+export const ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH = 63 - ACCESS_CREDENTIAL_VOLUME_SUFFIX.length;
+
+const ACCESS_CREDENTIAL_RANDOM_SUFFIX_LENGTH = 5;
+
+/**
+ * Generate an access credential Secret name `<prefix>-<random>` that is short enough for
+ * KubeVirt's `<secretName>-access-cred` volume name to be a valid DNS-1123 label.
+ */
+export function generateAccessCredentialSecretName(prefix) {
+  if (!prefix) {
+    return undefined;
+  }
+
+  const maxPrefixLength = ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH - ACCESS_CREDENTIAL_RANDOM_SUFFIX_LENGTH - 1;
+
+  // Labels can't contain dots (VM names may), and truncation may leave a trailing '-'.
+  const safePrefix = prefix
+    .replace(/\./g, '-')
+    .slice(0, maxPrefixLength)
+    .replace(/-+$/, '');
+
+  return `${ safePrefix || 'vm' }-${ randomStr(ACCESS_CREDENTIAL_RANDOM_SUFFIX_LENGTH).toLowerCase() }`;
+}
+
+export function isAccessCredentialSecretNameTooLong(secretName) {
+  return !!secretName && secretName.length > ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH;
+}
 
 /**
  * Disks and interfaces that take part in the boot sequence, sorted by boot order.
