@@ -24,7 +24,7 @@ import {
 } from '../../config/harvester-map';
 import { HCI_SETTING } from '../../config/settings';
 import { HCI } from '../../types';
-import { parseVolumeClaimTemplates, EMPTY_IMAGE } from '../../utils/vm';
+import { parseVolumeClaimTemplates, EMPTY_IMAGE, generateAccessCredentialSecretName } from '../../utils/vm';
 import impl, { isCloudConfig, QGA_JSON, USB_TABLET } from './impl';
 import { GIBIBYTE } from '../../utils/unit';
 import { VOLUME_MODE, ACCESS_MODE, FILESYSTEM_SOURCE_TYPE } from '@pkg/harvester/config/types';
@@ -1231,7 +1231,7 @@ export default {
 
       for (const row of this.accessCredentials) {
         if (this.needNewSecret) {
-          row.secretName = this.generateSecretName(this.secretNamePrefix);
+          row.secretName = generateAccessCredentialSecretName(this.secretNamePrefix);
         }
 
         if (row.source === ACCESS_CREDENTIALS.RESET_PWD) {

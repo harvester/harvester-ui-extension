@@ -1,5 +1,11 @@
 import { reactive } from 'vue';
-import { getLatestMigration } from '../vm';
+import {
+  getLatestMigration,
+  generateAccessCredentialSecretName,
+  isAccessCredentialSecretNameTooLong,
+  ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH,
+  ACCESS_CREDENTIAL_VOLUME_SUFFIX,
+} from '../vm';
 
 const migration = (namespace, timestamp, vmiName = 'vm1') => ({
   metadata: { namespace, creationTimestamp: timestamp },
@@ -48,5 +54,67 @@ describe('getLatestMigration', () => {
 
     list.splice(0, 2);
     expect(getLatestMigration(list, 'ns1', 'vm1')).toBeUndefined();
+  });
+});
+
+describe('generateAccessCredentialSecretName', () => {
+  const DNS1123_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+  const volumeName = (secretName) => `${ secretName }${ ACCESS_CREDENTIAL_VOLUME_SUFFIX }`;
+
+  it('should return undefined without a prefix', () => {
+    expect(generateAccessCredentialSecretName(undefined)).toBeUndefined();
+    expect(generateAccessCredentialSecretName('')).toBeUndefined();
+  });
+
+  it('should keep the existing <prefix>-<random> format for short names', () => {
+    expect(generateAccessCredentialSecretName('my-vm')).toMatch(/^my-vm-[a-z0-9]{5}$/);
+  });
+
+  it('should not truncate a 45-character prefix', () => {
+    const prefix = 'a'.repeat(45);
+    const name = generateAccessCredentialSecretName(prefix);
+
+    expect(name.startsWith(`${ prefix }-`)).toBe(true);
+    expect(name).toHaveLength(ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH);
+  });
+
+  it('should truncate long VM names so the KubeVirt volume name fits in 63 characters', () => {
+    const prefix = 'ci-rke2-3master-3worker-worker-zone1-jl8t5-7d476';
+    const name = generateAccessCredentialSecretName(prefix);
+
+    expect(name.length).toBeLessThanOrEqual(ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH);
+    expect(name.startsWith(prefix.slice(0, 42))).toBe(true);
+    expect(volumeName(name).length).toBeLessThanOrEqual(63);
+    expect(volumeName(name)).toMatch(DNS1123_LABEL);
+  });
+
+  it('should not leave a double dash when truncation ends on a dash', () => {
+    const prefix = `${ 'a'.repeat(44) }-bbbbbbbb`;
+
+    expect(generateAccessCredentialSecretName(prefix)).toMatch(/^a{44}-[a-z0-9]{5}$/);
+  });
+
+  it('should replace dots, which are invalid in volume names', () => {
+    const name = generateAccessCredentialSecretName('web.example.com');
+
+    expect(name).toMatch(/^web-example-com-[a-z0-9]{5}$/);
+    expect(volumeName(name)).toMatch(DNS1123_LABEL);
+  });
+
+  it('should always produce a valid volume name', () => {
+    for (let len = 1; len <= 253; len += 7) {
+      const name = generateAccessCredentialSecretName(`v${ 'x.y-'.repeat(64) }`.slice(0, len));
+
+      expect(volumeName(name).length).toBeLessThanOrEqual(63);
+      expect(volumeName(name)).toMatch(DNS1123_LABEL);
+    }
+  });
+});
+
+describe('isAccessCredentialSecretNameTooLong', () => {
+  it('should flag names longer than 51 characters only', () => {
+    expect(isAccessCredentialSecretNameTooLong(undefined)).toBe(false);
+    expect(isAccessCredentialSecretNameTooLong('a'.repeat(51))).toBe(false);
+    expect(isAccessCredentialSecretNameTooLong('a'.repeat(52))).toBe(true);
   });
 });

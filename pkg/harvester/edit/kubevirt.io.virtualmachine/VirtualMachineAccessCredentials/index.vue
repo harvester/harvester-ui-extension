@@ -4,11 +4,15 @@ import { mapGetters } from 'vuex';
 import { Banner } from '@components/Banner';
 import InfoBox from '@shell/components/InfoBox';
 
-import { randomStr } from '@shell/utils/string';
 import { removeObject } from '@shell/utils/array';
 import { _EDIT } from '@shell/config/query-params';
 import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations';
 import { ACCESS_CREDENTIALS } from '../../../config/harvester-map';
+import {
+  ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH,
+  generateAccessCredentialSecretName,
+  isAccessCredentialSecretNameTooLong
+} from '@pkg/harvester/utils/vm';
 
 const _NEW = '_NEW';
 
@@ -59,6 +63,7 @@ export default {
   data() {
     return {
       ACCESS_CREDENTIALS,
+      ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH,
       toRemove:       [],
       toSave:         [],
       rows:           [],
@@ -107,7 +112,7 @@ export default {
         sshkeys:     [],
         username:    '',
         newPassword: '',
-        secretName:  this.generateSecretName(this.resourceType.metadata.name),
+        secretName:  generateAccessCredentialSecretName(this.resourceType.metadata.name),
       };
 
       this.rows.push(neu);
@@ -127,8 +132,8 @@ export default {
       this.newUserOptions.push(newUser);
     },
 
-    generateSecretName(name) {
-      return name ? `${ name }-${ randomStr(5).toLowerCase() }` : undefined;
+    isSecretNameTooLong(row) {
+      return isAccessCredentialSecretNameTooLong(row.secretName);
     },
 
     componentFor(type) {
@@ -176,6 +181,11 @@ export default {
             {{ headerFor(row.source) }}
           </span>
         </h3>
+        <Banner
+          v-if="isSecretNameTooLong(row)"
+          color="warning"
+          :label="t('harvester.virtualMachine.accessCredentials.secretNameTooLong', { name: row.secretName, max: ACCESS_CREDENTIAL_SECRET_NAME_MAX_LENGTH })"
+        />
         <div>
           <component
             :is="componentFor(row.source)"
