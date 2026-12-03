@@ -359,6 +359,15 @@ export const VM_HEADERS = [
     formatter: 'HarvesterBackupProgressBar',
     width:     200,
   },
+  // The VM list only shows it while a VM is being cloned
+  {
+    name:      'cloneProgress',
+    labelKey:  'harvester.tableHeaders.clone',
+    value:     'cloneProgress',
+    align:     'left',
+    formatter: 'HarvesterBackupProgressBar',
+    width:     200,
+  },
   {
     ...AGE,
     sort: 'metadata.creationTimestamp:desc',
