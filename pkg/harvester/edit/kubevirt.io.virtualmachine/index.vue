@@ -24,6 +24,7 @@ import { INTERNAL_STORAGE_CLASS } from '../../config/types';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
 import { parseVolumeClaimTemplates } from '@pkg/utils/vm';
+import { parseSi } from '@shell/utils/units';
 import VM_MIXIN from '../../mixins/harvester-vm';
 import { HCI } from '../../types';
 import RestartVMDialog from '../../dialog/RestartVMDialog';
@@ -466,6 +467,26 @@ export default {
       if ((!memory)) {
         this.errors.push(this.t('validation.required', { key: this.t('harvester.virtualMachine.input.memory') }, true));
       }
+
+      if (!this.cpuMemoryHotplugEnabled) {
+        return;
+      }
+
+      // KubeVirt rejects sockets above maxSockets and guest memory above maxGuest. While the VM runs the form keeps
+      // the maximums, so a larger value needs a smaller request or a higher maximum, which applies after a restart
+      const { maxCpu, maxMemory } = this;
+
+      if (cpu && maxCpu && Number(cpu) > Number(maxCpu)) {
+        this.errors.push(this.t('harvester.virtualMachine.hotplug.exceedsMaximum', {
+          key: this.t('harvester.virtualMachine.input.cpu'), max: this.t('harvester.virtualMachine.input.maxCpu'), value: `${ maxCpu } C`
+        }, true));
+      }
+
+      if (memory && maxMemory && parseSi(memory) > parseSi(maxMemory)) {
+        this.errors.push(this.t('harvester.virtualMachine.hotplug.exceedsMaximum', {
+          key: this.t('harvester.virtualMachine.input.memory'), max: this.t('harvester.virtualMachine.input.maxMemory'), value: maxMemory
+        }, true));
+      }
     },
 
     validateWindowsSysprep() {
@@ -588,8 +609,35 @@ export default {
       return true;
     },
 
+    // With CPU and memory hotplug, KubeVirt applies more sockets or guest memory live,
+    // as long as the maximums stay the same. Drop those fields from both specs so that
+    // only changes needing a restart are compared. Lowering a value still needs one.
+    _specsWithoutHotplugChanges(oldSpec, newSpec) {
+      const oldCopy = clone(oldSpec);
+      const newCopy = clone(newSpec);
+
+      const oldDomain = oldCopy?.template?.spec?.domain || {};
+      const newDomain = newCopy?.template?.spec?.domain || {};
+
+      if (oldDomain.cpu?.maxSockets && Number(oldDomain.cpu.maxSockets) === Number(newDomain.cpu?.maxSockets) && Number(newDomain.cpu?.sockets || 0) >= Number(oldDomain.cpu?.sockets || 0)) {
+        delete oldDomain.cpu.sockets;
+        delete newDomain.cpu.sockets;
+      }
+
+      const oldMemory = oldDomain.memory || {};
+      const newMemory = newDomain.memory || {};
+
+      if (oldMemory.maxGuest && parseSi(oldMemory.maxGuest) === parseSi(newMemory.maxGuest) && parseSi(newMemory.guest) >= parseSi(oldMemory.guest)) {
+        delete oldMemory.guest;
+        delete newMemory.guest;
+      }
+
+      return [oldCopy, newCopy];
+    },
+
     _shouldPromptRestart(oldVM, newVM) {
-      const specChanged = !isEqual(oldVM?.spec, newVM?.spec);
+      const [oldSpec, newSpec] = this._specsWithoutHotplugChanges(oldVM?.spec, newVM?.spec);
+      const specChanged = !isEqual(oldSpec, newSpec);
 
       // check if the disk defined in annotations has changed, ignoring storage size
       const oldDisks = parseVolumeClaimTemplates(oldVM);
@@ -830,6 +878,7 @@ export default {
           :memory="memory"
           :max-memory="maxMemory"
           :mode="mode"
+          :is-vm-running="isEdit && !value.isOff"
           :enable-hot-plug="cpuMemoryHotplugEnabled"
           @updateCpuMemory="updateCpuMemory"
         />
