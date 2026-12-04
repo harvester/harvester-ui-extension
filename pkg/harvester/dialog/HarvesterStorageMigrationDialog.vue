@@ -109,9 +109,11 @@ export default {
     },
 
     sourceBytes() {
-      const size = this.sourcePVC?.spec?.resources?.requests?.storage;
+      // the request is only a minimum: a claim can bind to a larger volume, and the VM sees the bound capacity
+      const requested = this.sourcePVC?.spec?.resources?.requests?.storage;
+      const capacity = this.sourcePVC?.status?.capacity?.storage;
 
-      return size ? parseSi(size) : 0;
+      return Math.max(requested ? parseSi(requested) : 0, capacity ? parseSi(capacity) : 0);
     },
 
     storageClassOptions() {
@@ -318,12 +320,45 @@ export default {
       };
     },
 
-    async createTargetVolume() {
-      const pvc = await this.$store.dispatch('harvester/create', this.buildTargetPVC());
+    async createTargetVolume(spec) {
+      const pvc = await this.$store.dispatch('harvester/create', spec);
 
       await pvc.save();
 
       return pvc;
+    },
+
+    /**
+     * Whether the VM already uses the target volume for a migration. A failed action request does not prove
+     * that the migration never started: the VM update may have succeeded with the response lost.
+     */
+    async migrationUsesTarget(vm, targetName) {
+      const fresh = await this.$store.dispatch('harvester/find', {
+        type: HCI.VM,
+        id:   vm.id,
+        opt:  { force: true }
+      });
+      const inSpec = (fresh?.spec?.template?.spec?.volumes || []).some((v) => v.persistentVolumeClaim?.claimName === targetName);
+
+      return inSpec || parseVolumeClaimTemplates(fresh).some((entry) => entry.targetVolume === targetName);
+    },
+
+    async cleanupTargetVolume(err, vm, pvc) {
+      const name = pvc.metadata?.name;
+
+      try {
+        // 4xx (except a request timeout) means the server rejected the action, so the migration did not start
+        const status = err?._status || err?.response?.status || err?.status;
+        const rejected = status >= 400 && status < 500 && status !== 408;
+
+        if (!rejected && await this.migrationUsesTarget(vm, name)) {
+          return;
+        }
+
+        await pvc.remove();
+      } catch (cleanupErr) {
+        this['errors'].push(this.t('harvester.modal.storageMigration.cleanupFailed', { name }));
+      }
     },
 
     async apply(buttonDone) {
@@ -351,20 +386,20 @@ export default {
         return;
       }
 
+      // capture the form now: it stays editable while the target volume is created
+      const vm = this.actionResource;
+      const sourceVolume = this.sourceVolume;
+      const targetSpec = this.isNewTarget ? this.buildTargetPVC() : null;
+      let targetVolume = this.targetVolume;
       let createdPVC = null;
 
       try {
-        let targetVolume = this.targetVolume;
-
-        if (this.isNewTarget) {
-          createdPVC = await this.createTargetVolume();
-          targetVolume = this.targetName;
+        if (targetSpec) {
+          createdPVC = await this.createTargetVolume(targetSpec);
+          targetVolume = createdPVC.metadata.name;
         }
 
-        await this.actionResource.doAction('storageMigration', {
-          sourceVolume: this.sourceVolume,
-          targetVolume
-        }, {}, false);
+        await vm.doAction('storageMigration', { sourceVolume, targetVolume }, {}, false);
 
         buttonDone(true);
         this.close();
@@ -375,11 +410,7 @@ export default {
 
         // don't leave an unused volume behind when the migration could not start
         if (createdPVC) {
-          try {
-            await createdPVC.remove();
-          } catch (removeErr) {
-            this['errors'].push(this.t('harvester.modal.storageMigration.cleanupFailed', { name: createdPVC.metadata?.name }));
-          }
+          await this.cleanupTargetVolume(err, vm, createdPVC);
         }
 
         buttonDone(false);

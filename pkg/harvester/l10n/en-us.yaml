@@ -170,7 +170,7 @@ harvester:
           label: Size
           tooSmall: The target volume must be at least {minGi} GiB to hold the source volume.
         targetSummary: 'The new volume uses the {volumeMode} volume mode and {accessModes} access, as the storage class profile prefers. Minimum size: {minGi} GiB.'
-      cleanupFailed: The volume {name} was created but the migration did not start. Please delete the volume.
+      cleanupFailed: The volume {name} was created, but it could not be removed. If the virtual machine does not use it, please delete the volume.
     dataMigration:
       title: Data Migration
       fields:

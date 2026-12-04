@@ -32,6 +32,13 @@ describe('storage migration dialog: new target volume', () => {
     })).toStrictEqual({ volumeMode: 'Filesystem', accessModes: ['ReadWriteOnce'] });
   });
 
+  it('should size from the bound capacity when it is larger than the request', () => {
+    const sourcePVC = { spec: { resources: { requests: { storage: '5Gi' } } }, status: { capacity: { storage: '10Gi' } } };
+
+    expect(computed.sourceBytes.call({ sourcePVC })).toBe(10 * 1024 * MI);
+    expect(computed.sourceBytes.call({ sourcePVC: { spec: sourcePVC.spec } })).toBe(5 * 1024 * MI);
+  });
+
   it('should compute the minimum size from the source volume and the CDI overhead', () => {
     const ctx = {
       sourceBytes:            1024 * MI,
@@ -107,23 +114,29 @@ describe('storage migration dialog: new target volume', () => {
     });
   });
 
-  const applyContext = (doAction) => {
-    const pvc = { metadata: { name: 'vm-disk-0-netapp-nfs' }, remove: jest.fn(() => Promise.resolve()) };
+  const VM_ID = 'default/vm';
+  const rejection = (status) => Object.assign(new Error('rejected'), { _status: status, data: { message: 'targetVolume is too small' } });
 
-    return {
-      pvc,
-      ctx: {
-        actionResource:     { doAction },
-        sourceVolume:       'vm-disk-0',
-        targetVolume:       '',
-        targetName:         'vm-disk-0-netapp-nfs',
-        isNewTarget:        true,
-        errors:             [],
-        t:                  (key) => key,
-        createTargetVolume: jest.fn(() => Promise.resolve(pvc)),
-        close:              jest.fn(),
-      }
+  const applyContext = (doAction, freshVM = { spec: { template: { spec: { volumes: [] } } }, metadata: { annotations: {} } }) => {
+    const pvc = { metadata: { name: 'vm-disk-0-netapp-nfs' }, remove: jest.fn(() => Promise.resolve()) };
+    const ctx = {
+      actionResource:     { id: VM_ID, doAction },
+      sourceVolume:       'vm-disk-0',
+      targetVolume:       '',
+      targetName:         'vm-disk-0-netapp-nfs',
+      isNewTarget:        true,
+      errors:             [],
+      t:                  (key) => key,
+      buildTargetPVC:     jest.fn(() => ({ metadata: { name: 'vm-disk-0-netapp-nfs' } })),
+      createTargetVolume: jest.fn(() => Promise.resolve(pvc)),
+      close:              jest.fn(),
+      $store:             { dispatch: jest.fn(() => Promise.resolve(freshVM)) },
     };
+
+    ctx.cleanupTargetVolume = methods.cleanupTargetVolume;
+    ctx.migrationUsesTarget = methods.migrationUsesTarget;
+
+    return { pvc, ctx };
   };
 
   it('should create the volume, then start the migration to it', async() => {
@@ -139,16 +152,66 @@ describe('storage migration dialog: new target volume', () => {
     expect(done).toHaveBeenCalledWith(true);
   });
 
-  it('should delete the new volume when the migration is rejected', async() => {
-    const doAction = jest.fn(() => Promise.reject(Object.assign(new Error('rejected'), { data: { message: 'targetVolume is too small' } })));
-    const { ctx, pvc } = applyContext(doAction);
+  it('should delete the new volume when the server rejects the migration', async() => {
+    const { ctx, pvc } = applyContext(jest.fn(() => Promise.reject(rejection(400))));
     const done = jest.fn();
 
     await methods.apply.call(ctx, done);
 
     expect(pvc.remove).toHaveBeenCalledTimes(1);
+    expect(ctx.$store.dispatch).not.toHaveBeenCalled();
     expect(ctx.errors.length).toBeGreaterThan(0);
     expect(done).toHaveBeenCalledWith(false);
+  });
+
+  it('should keep the new volume when the request failed but the VM already migrates to it', async() => {
+    const freshVM = {
+      spec:     { template: { spec: { volumes: [{ name: 'disk-0', persistentVolumeClaim: { claimName: 'vm-disk-0' } }] } } },
+      metadata: { annotations: { 'harvesterhci.io/volumeClaimTemplates': JSON.stringify([{ metadata: { name: 'vm-disk-0' }, targetVolume: 'vm-disk-0-netapp-nfs' }]) } },
+    };
+    const { ctx, pvc } = applyContext(jest.fn(() => Promise.reject(new Error('Network Error'))), freshVM);
+
+    await methods.apply.call(ctx, jest.fn());
+
+    expect(ctx.$store.dispatch).toHaveBeenCalledWith('harvester/find', expect.objectContaining({ id: VM_ID, opt: { force: true } }));
+    expect(pvc.remove).not.toHaveBeenCalled();
+  });
+
+  it('should delete the new volume when the request failed and the VM does not use it', async() => {
+    const { ctx, pvc } = applyContext(jest.fn(() => Promise.reject(rejection(503))));
+
+    await methods.apply.call(ctx, jest.fn());
+
+    expect(ctx.$store.dispatch).toHaveBeenCalledTimes(1);
+    expect(pvc.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep the new volume and report it when the VM state cannot be checked', async() => {
+    const { ctx, pvc } = applyContext(jest.fn(() => Promise.reject(new Error('Network Error'))));
+
+    jest.spyOn(ctx.$store, 'dispatch').mockImplementation(() => Promise.reject(new Error('Network Error')));
+
+    await methods.apply.call(ctx, jest.fn());
+
+    expect(pvc.remove).not.toHaveBeenCalled();
+    expect(ctx.errors).toContain('harvester.modal.storageMigration.cleanupFailed');
+  });
+
+  it('should use the form values from when Apply was selected', async() => {
+    const doAction = jest.fn(() => Promise.resolve());
+    const { ctx, pvc } = applyContext(doAction);
+
+    jest.spyOn(ctx, 'createTargetVolume').mockImplementation(() => {
+      // the user edits the form while the volume is being created
+      ctx.sourceVolume = 'vm-disk-1';
+      ctx.targetName = 'renamed';
+
+      return Promise.resolve(pvc);
+    });
+
+    await methods.apply.call(ctx, jest.fn());
+
+    expect(doAction).toHaveBeenCalledWith('storageMigration', { sourceVolume: 'vm-disk-0', targetVolume: 'vm-disk-0-netapp-nfs' }, {}, false);
   });
 
   it('should keep the existing-volume flow', async() => {
