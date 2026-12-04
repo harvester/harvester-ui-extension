@@ -1,5 +1,6 @@
 <script>
 import InfoBox from '@shell/components/InfoBox';
+import { Banner } from '@components/Banner';
 import { RadioGroup } from '@components/Form/Radio';
 import { NETWORK_ATTACHMENT } from '@shell/config/types';
 import { sortBy } from '@shell/utils/sort';
@@ -12,7 +13,7 @@ import Base from './base';
 
 export default {
   components: {
-    InfoBox, Base, RadioGroup
+    InfoBox, Base, RadioGroup, Banner
   },
 
   emits: ['update:value', 'update:networkBootFirst'],
@@ -102,6 +103,13 @@ export default {
 
     vmState() {
       return this.vm?.stateDisplay;
+    },
+
+    // NICs removed in the form that the VM unplugs with a live migration when it is saved
+    liveUnpluggedNics() {
+      if (this.mode !== 'edit' || !this.vm?.canLiveUnplugNicOnEdit) return [];
+
+      return [...this.hotunpluggableNics].filter((name) => !this.rows.some((R) => R.name === name));
     },
 
     hasNetworkBoot() {
@@ -217,6 +225,12 @@ export default {
 
 <template>
   <div>
+    <Banner
+      v-if="liveUnpluggedNics.length"
+      color="info"
+      data-testid="banner-live-unplug-nic"
+      :label="t('harvester.virtualMachine.network.liveUnplugNic', { names: liveUnpluggedNics.join(', ') })"
+    />
     <InfoBox
       v-for="(row, i) in rows"
       :key="row.rowKeyId"

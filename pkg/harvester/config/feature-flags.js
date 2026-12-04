@@ -93,6 +93,9 @@ const FEATURE_FLAGS = {
     'thirdPartyVMBackup',
     'liveUpdateNADRef',
   ],
+  'v1.11.0': [
+    'liveUnplugNicOnEdit',
+  ],
 };
 
 const generateFeatureFlags = () => {

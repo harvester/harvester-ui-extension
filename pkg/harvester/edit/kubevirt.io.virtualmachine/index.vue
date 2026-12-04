@@ -23,7 +23,10 @@ import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations
 import { INTERNAL_STORAGE_CLASS } from '../../config/types';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
-import { parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged } from '@pkg/utils/vm';
+import {
+  parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged, keepRemovedNICsAsAbsent, withoutAbsentNICs,
+  nodeMatchesVMScheduling
+} from '@pkg/utils/vm';
 import VM_MIXIN from '../../mixins/harvester-vm';
 import { HCI } from '../../types';
 import RestartVMDialog from '../../dialog/RestartVMDialog';
@@ -41,7 +44,7 @@ import Reserved from './VirtualMachineReserved';
 import Filesystem from './VirtualMachineFilesystem';
 import { Banner } from '@components/Banner';
 import MessageLink from '@shell/components/MessageLink';
-import { NETWORK_ATTACHMENT, STORAGE_CLASS } from '@shell/config/types';
+import { NETWORK_ATTACHMENT, NODE, STORAGE_CLASS } from '@shell/config/types';
 
 export default {
   name: 'HarvesterEditVM',
@@ -546,6 +549,7 @@ export default {
     async _save(value, buttonCb) {
       try {
         await this.applyHooks(BEFORE_SAVE_HOOKS);
+        await this._keepRemovedNICsForLiveUnplug(value);
         await value.save();
         await this.applyHooks(AFTER_SAVE_HOOKS);
       } catch (e) {
@@ -588,7 +592,63 @@ export default {
       return true;
     },
 
-    _shouldPromptRestart(oldVM, newVM) {
+    /**
+     * On a running VM that supports NIC hot-unplug, save the NICs removed in the form as
+     * `state: absent`, so KubeVirt unplugs them with a live migration. Only done when nothing else
+     * in the change needs a restart; otherwise the NICs are removed and the restart dialog is shown.
+     */
+    async _keepRemovedNICsForLiveUnplug(value) {
+      if (this.mode !== 'edit' || !value.isRunning || !value.canLiveUnplugNicOnEdit) return;
+
+      const kept = keepRemovedNICsAsAbsent(this.cloneVM, value);
+
+      if (!kept) return;
+
+      const candidate = clone({ metadata: value.metadata, spec: value.spec });
+
+      candidate.spec.template.spec.domain.devices.interfaces = kept.interfaces;
+      candidate.spec.template.spec.networks = kept.networks;
+
+      if (this._shouldPromptRestart(this.cloneVM, candidate)) return;
+
+      // The unplug needs a live migration: a VM that cannot move to another node (for example,
+      // one pinned to a single node) would stay in Migrating, so it gets the restart instead
+      if (!(await this._hasMigrationTarget(value))) return;
+
+      value.spec.template.spec.domain.devices.interfaces = kept.interfaces;
+      value.spec.template.spec.networks = kept.networks;
+    },
+
+    /**
+     * Whether the VM can be live-migrated to another node with the spec being saved. The backend
+     * lists the nodes that can take the VM (not drained, not in maintenance) based on the running
+     * virt-launcher pod; the migration target pod gets the node selector and required node affinity
+     * of the new spec, so the nodes must match those too.
+     */
+    async _hasMigrationTarget(value) {
+      if (!value.hasAction?.('findMigratableNodes')) return false;
+
+      try {
+        const res = await value.doAction('findMigratableNodes', {});
+        const names = res?.nodes || [];
+
+        if (!names.length) return false;
+
+        const nodes = await this.$store.dispatch('harvester/findAll', { type: NODE });
+
+        return names.some((name) => {
+          const node = (nodes || []).find((N) => N.metadata?.name === name);
+
+          return !!node && nodeMatchesVMScheduling(node, value.spec);
+        });
+      } catch (e) {
+        return false;
+      }
+    },
+
+    _shouldPromptRestart(vmBefore, vmAfter) {
+      // NICs saved as absent are hot-unplugged with a live migration, so they don't need a restart
+      const { oldVM, newVM, unplugged } = withoutAbsentNICs(vmBefore, vmAfter);
       const specChanged = isVMSpecChanged(oldVM, newVM);
 
       // check if the disk defined in annotations has changed, ignoring storage size
@@ -597,6 +657,8 @@ export default {
       const diskChanged = !this._compareDisksIgnoreStorage(oldDisks, newDisks);
 
       if (diskChanged) return true;
+
+      if (!specChanged && unplugged.length) return false;
 
       // A running VM that can be live-migrated picks up NAD-only changes via KubeVirt LiveUpdateNADRef
       if (specChanged && this._isLiveNetworkChange(oldVM, newVM)) return false;
@@ -985,6 +1047,7 @@ export default {
           v-model:network-boot-first="networkBootFirst"
           :mode="mode"
           :is-single="isSingle"
+          :vm="value"
           :namespace="value.metadata.namespace"
           :can-live-update-n-a-d-ref="value.canLiveUpdateNADRef"
         />

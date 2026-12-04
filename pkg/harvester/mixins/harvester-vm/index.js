@@ -676,7 +676,8 @@ export default {
       const annotations = vm.metadata?.annotations || {};
       const staticIpPrefix = `${ HCI_ANNOTATIONS.STATIC_IP }/`;
 
-      const out = interfaces.map( (I, index) => {
+      // NICs being hot-unplugged (state: absent) are not shown; the edit page keeps them in the spec
+      const out = interfaces.filter((I) => I.state !== 'absent').map( (I, index) => {
         const network = networks.find( (N) => I.name === N.name);
 
         const type = I.sriov ? 'sriov' : I.bridge ? 'bridge' : 'masquerade';

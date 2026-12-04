@@ -36,4 +36,59 @@ describe('component: VirtualMachineNetwork', () => {
     expect(wrapper.findAll('[data-testid="input-hen-name"]')).toHaveLength(1);
     expect(wrapper.find(BANNER).exists()).toBe(false);
   });
+
+  describe('live NIC removal banner', () => {
+    const UNPLUG_BANNER = '[data-testid="banner-live-unplug-nic"]';
+
+    const mountWith = async(canLiveUnplugNicOnEdit, hotunpluggable) => {
+      const vm = {
+        canLiveUnplugNicOnEdit,
+        actions:  { findHotunpluggableNics: {} },
+        doAction: jest.fn().mockResolvedValue({ interfaces: hotunpluggable }),
+      };
+      const wrapper = mount(VirtualMachineNetwork, {
+        props: {
+          mode:  _EDIT,
+          vm,
+          value: [nic('nic-a', 'default/vlan-100'), nic('nic-b', 'default/vlan-200')],
+        },
+        global: { mocks: { $store: store, $fetchState: { pending: false } } },
+      });
+
+      await wrapper.vm.fetchHotunplugData();
+
+      return wrapper;
+    };
+
+    const removeFirstNIC = async(wrapper) => {
+      await wrapper.find('button.remove').trigger('click');
+      await wrapper.setProps({ value: wrapper.emitted('update:value')?.[0]?.[0] });
+    };
+
+    it('should show the banner when a hot-unpluggable NIC is removed', async() => {
+      const wrapper = await mountWith(true, ['nic-a', 'nic-b']);
+
+      expect(wrapper.find(UNPLUG_BANNER).exists()).toBe(false);
+
+      await removeFirstNIC(wrapper);
+
+      expect(wrapper.find(UNPLUG_BANNER).exists()).toBe(true);
+    });
+
+    it('should not show the banner when the removed NIC cannot be hot-unplugged', async() => {
+      const wrapper = await mountWith(true, ['nic-b']);
+
+      await removeFirstNIC(wrapper);
+
+      expect(wrapper.find(UNPLUG_BANNER).exists()).toBe(false);
+    });
+
+    it('should not show the banner when the VM cannot unplug NICs on edit', async() => {
+      const wrapper = await mountWith(false, ['nic-a', 'nic-b']);
+
+      await removeFirstNIC(wrapper);
+
+      expect(wrapper.find(UNPLUG_BANNER).exists()).toBe(false);
+    });
+  });
 });

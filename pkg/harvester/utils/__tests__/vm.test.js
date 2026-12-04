@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import {
-  getLatestMigration, liveSwapNADType, canLiveSwapNAD, isNADOnlyChange, isVMSpecChanged
+  getLatestMigration, liveSwapNADType, canLiveSwapNAD, isNADOnlyChange, isVMSpecChanged,
+  isInterfaceHotUnpluggable, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling
 } from '../vm';
 
 const migration = (namespace, timestamp, vmiName = 'vm1') => ({
@@ -257,5 +258,168 @@ describe('isVMSpecChanged', () => {
 
     isVMSpecChanged(vm(), newVM);
     expect(newVM.spec.template.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution).toStrictEqual([]);
+  });
+});
+
+// A VM with the given interfaces, each on a network of the same name
+const nicVM = (interfaces) => ({
+  metadata: { namespace: 'default' },
+  spec:     {
+    template: {
+      spec: {
+        domain:   { devices: { interfaces } },
+        networks: interfaces.map((I) => ({ name: I.name, multus: { networkName: `default/${ I.name }` } })),
+      }
+    }
+  }
+});
+const bridgeNIC = (name, extra = {}) => ({
+  name, bridge: {}, model: 'virtio', macAddress: `02:00:00:00:00:0${ name.slice(-1) }`, ...extra
+});
+
+describe('isInterfaceHotUnpluggable', () => {
+  it('should be true for a bridge NIC with the virtio model or no model', () => {
+    expect(isInterfaceHotUnpluggable(bridgeNIC('nic-1'))).toBe(true);
+    expect(isInterfaceHotUnpluggable({ name: 'nic-1', bridge: {} })).toBe(true);
+  });
+
+  it.each([
+    ['masquerade', { name: 'nic-1', masquerade: {} }],
+    ['a binding plugin', { name: 'nic-1', binding: { name: 'managedtap' } }],
+    ['the e1000 model', bridgeNIC('nic-1', { model: 'e1000' })],
+    ['an absent state', bridgeNIC('nic-1', { state: 'absent' })],
+  ])('should be false for %s', (_, iface) => {
+    expect(isInterfaceHotUnpluggable(iface)).toBe(false);
+  });
+});
+
+describe('keepRemovedNICsAsAbsent', () => {
+  const nic1 = bridgeNIC('nic-1');
+  const nic2 = bridgeNIC('nic-2');
+  const nic3 = bridgeNIC('nic-3');
+
+  it('should keep a removed NIC and its network as absent, at its old position', () => {
+    const kept = keepRemovedNICsAsAbsent(nicVM([nic1, nic2, nic3]), nicVM([nic1, nic3]));
+
+    expect(kept.interfaces).toStrictEqual([nic1, { ...nic2, state: 'absent' }, nic3]);
+    expect(kept.networks.map((N) => N.name)).toStrictEqual(['nic-1', 'nic-2', 'nic-3']);
+  });
+
+  it('should keep several removed NICs', () => {
+    const kept = keepRemovedNICsAsAbsent(nicVM([nic1, nic2, nic3]), nicVM([nic2]));
+
+    expect(kept.interfaces.map((I) => [I.name, I.state])).toStrictEqual([['nic-1', 'absent'], ['nic-2', undefined], ['nic-3', 'absent']]);
+  });
+
+  it('should put back NICs that were already absent as they are', () => {
+    const absent = { ...nic2, state: 'absent' };
+    const kept = keepRemovedNICsAsAbsent(nicVM([nic1, absent]), nicVM([nic1]));
+
+    expect(kept.interfaces).toStrictEqual([nic1, absent]);
+  });
+
+  it('should return undefined when no NIC is removed', () => {
+    expect(keepRemovedNICsAsAbsent(nicVM([nic1, nic2]), nicVM([nic1, nic2]))).toBeUndefined();
+  });
+
+  it('should return undefined when a removed NIC cannot be hot-unplugged', () => {
+    const masq = { name: 'nic-2', masquerade: {} };
+
+    expect(keepRemovedNICsAsAbsent(nicVM([nic1, masq]), nicVM([nic1]))).toBeUndefined();
+  });
+
+  it('should return undefined when no NIC would be left', () => {
+    expect(keepRemovedNICsAsAbsent(nicVM([nic1]), nicVM([]))).toBeUndefined();
+  });
+
+  it('should not modify the VMs', () => {
+    const oldVM = nicVM([nic1, nic2]);
+    const newVM = nicVM([nic1]);
+    const before = [JSON.stringify(oldVM), JSON.stringify(newVM)];
+
+    keepRemovedNICsAsAbsent(oldVM, newVM);
+
+    expect([JSON.stringify(oldVM), JSON.stringify(newVM)]).toStrictEqual(before);
+  });
+});
+
+describe('withoutAbsentNICs', () => {
+  const nic1 = bridgeNIC('nic-1');
+  const nic2 = bridgeNIC('nic-2');
+
+  it('should drop the NICs absent in the new VM from both VMs and list the newly absent ones', () => {
+    const { oldVM, newVM, unplugged } = withoutAbsentNICs(nicVM([nic1, nic2]), nicVM([nic1, { ...nic2, state: 'absent' }]));
+
+    expect(oldVM.spec).toStrictEqual(nicVM([nic1]).spec);
+    expect(newVM.spec).toStrictEqual(nicVM([nic1]).spec);
+    expect(unplugged).toStrictEqual(['nic-2']);
+  });
+
+  it('should not list NICs that were already absent', () => {
+    const absent = { ...nic2, state: 'absent' };
+
+    expect(withoutAbsentNICs(nicVM([nic1, absent]), nicVM([nic1, absent])).unplugged).toStrictEqual([]);
+  });
+
+  it('should keep the metadata and leave VMs without absent NICs unchanged', () => {
+    const vm = nicVM([nic1, nic2]);
+    const { oldVM } = withoutAbsentNICs(vm, vm);
+
+    expect(oldVM.metadata).toBe(vm.metadata);
+    expect(oldVM.spec).toStrictEqual(vm.spec);
+  });
+});
+
+describe('nodeMatchesVMScheduling', () => {
+  const node = (name, labels = {}) => ({ metadata: { name, labels: { 'kubernetes.io/hostname': name, ...labels } } });
+  const spec = ({ nodeSelector, terms } = {}) => ({
+    template: {
+      spec: {
+        ...(nodeSelector ? { nodeSelector } : {}),
+        ...(terms ? { affinity: { nodeAffinity: { requiredDuringSchedulingIgnoredDuringExecution: { nodeSelectorTerms: terms } } } } : {}),
+      }
+    }
+  });
+  const expr = (key, operator, values) => ({
+    key, operator, ...(values ? { values } : {})
+  });
+
+  it('should match any node without node selector or required affinity', () => {
+    expect(nodeMatchesVMScheduling(node('a'), spec())).toBe(true);
+  });
+
+  it('should check the node selector', () => {
+    const s = spec({ nodeSelector: { 'kubernetes.io/hostname': 'a' } });
+
+    expect(nodeMatchesVMScheduling(node('a'), s)).toBe(true);
+    expect(nodeMatchesVMScheduling(node('b'), s)).toBe(false);
+  });
+
+  it.each([
+    ['In', [expr('zone', 'In', ['z1', 'z2'])], true],
+    ['In without the label', [expr('rack', 'In', ['r1'])], false],
+    ['NotIn', [expr('zone', 'NotIn', ['z1'])], false],
+    ['NotIn without the label', [expr('rack', 'NotIn', ['r1'])], true],
+    ['Exists', [expr('zone', 'Exists')], true],
+    ['DoesNotExist', [expr('zone', 'DoesNotExist')], false],
+    ['Gt', [expr('cores', 'Gt', ['8'])], true],
+    ['Lt', [expr('cores', 'Lt', ['8'])], false],
+    ['all requirements of a term', [expr('zone', 'In', ['z1']), expr('cores', 'Lt', ['8'])], false],
+  ])('should evaluate %s', (_, matchExpressions, expected) => {
+    expect(nodeMatchesVMScheduling(node('a', { zone: 'z1', cores: '16' }), spec({ terms: [{ matchExpressions }] }))).toBe(expected);
+  });
+
+  it('should match when any term matches, and never on an empty term', () => {
+    const terms = [{ matchExpressions: [expr('zone', 'In', ['z9'])] }, { matchExpressions: [expr('zone', 'In', ['z1'])] }];
+
+    expect(nodeMatchesVMScheduling(node('a', { zone: 'z1' }), spec({ terms }))).toBe(true);
+    expect(nodeMatchesVMScheduling(node('a'), spec({ terms: [{}] }))).toBe(false);
+  });
+
+  it('should evaluate matchFields on the node name', () => {
+    const terms = [{ matchFields: [expr('metadata.name', 'In', ['a'])] }];
+
+    expect(nodeMatchesVMScheduling(node('a'), spec({ terms }))).toBe(true);
+    expect(nodeMatchesVMScheduling(node('b'), spec({ terms }))).toBe(false);
   });
 });

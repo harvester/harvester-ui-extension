@@ -33,7 +33,7 @@ function editPage({ canLiveUpdateNADRef = true } = {}) {
   const all = jest.fn((type) => (type === NETWORK_ATTACHMENT ? NADS : []));
   const ctx = {
     value:  { canLiveUpdateNADRef, metadata: { namespace: 'default' } },
-    $store: { getters: { 'harvester/all': all } },
+    $store: { getters: { 'harvester/all': all }, dispatch: jest.fn() },
   };
 
   ['_shouldPromptRestart', '_isLiveNetworkChange', '_compareDisksIgnoreStorage'].forEach((name) => {
@@ -87,5 +87,138 @@ describe('edit: kubevirt.io.virtualmachine restart prompt', () => {
 
     expect(page._shouldPromptRestart(vm(), vm())).toBe(false);
     expect(page.$store.getters['harvester/all']).not.toHaveBeenCalled();
+  });
+});
+
+// A running VM with bridge NICs nic-1..nic-n, with optional extra changes to its spec
+function nicVM(names, { cores = 1, absent = [] } = {}) {
+  return {
+    metadata: {
+      namespace:   'default',
+      annotations: { [HCI_ANNOTATIONS.VOLUME_CLAIM_TEMPLATE]: '[]' },
+    },
+    spec: {
+      template: {
+        spec: {
+          domain: {
+            cpu:     { cores },
+            devices: {
+              interfaces: names.map((name) => ({
+                name, bridge: {}, model: 'virtio', macAddress: `02:00:00:00:00:0${ name.slice(-1) }`, ...(absent.includes(name) ? { state: 'absent' } : {})
+              }))
+            }
+          },
+          networks: names.map((name) => ({ name, multus: { networkName: name === 'nic-1' ? 'default/vlan-100' : 'default/vlan-200' } })),
+        }
+      }
+    }
+  };
+}
+
+const NODES = ['node-1', 'node-2'].map((name) => ({ metadata: { name, labels: { 'kubernetes.io/hostname': name } } }));
+
+function savePage(cloneVM = nicVM(['nic-1', 'nic-2'])) {
+  const ctx = editPage();
+
+  ctx.mode = 'edit';
+  ctx.cloneVM = cloneVM;
+  jest.spyOn(ctx.$store, 'dispatch').mockImplementation().mockResolvedValue(NODES);
+  ['_keepRemovedNICsForLiveUnplug', '_hasMigrationTarget'].forEach((name) => {
+    ctx[name] = HarvesterEditVM.methods[name].bind(ctx);
+  });
+
+  return ctx;
+}
+
+const asValue = (vm, { canLiveUnplugNicOnEdit = true, isRunning = true, migratableNodes = ['node-2'] } = {}) => ({
+  ...vm,
+  canLiveUnplugNicOnEdit,
+  isRunning,
+  hasAction: (name) => name === 'findMigratableNodes',
+  doAction:  jest.fn().mockResolvedValue({ nodes: migratableNodes }),
+});
+
+describe('edit: kubevirt.io.virtualmachine NIC removal', () => {
+  it('should save a removed NIC as absent on a running VM that supports NIC hot-unplug', async() => {
+    const value = asValue(nicVM(['nic-1']));
+
+    await savePage()._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => [I.name, I.state])).toStrictEqual([['nic-1', undefined], ['nic-2', 'absent']]);
+    expect(value.spec.template.spec.networks.map((N) => N.name)).toStrictEqual(['nic-1', 'nic-2']);
+  });
+
+  it('should not prompt for a restart after a NIC was saved as absent', () => {
+    const page = savePage();
+
+    expect(page._shouldPromptRestart(nicVM(['nic-1', 'nic-2']), nicVM(['nic-1', 'nic-2'], { absent: ['nic-2'] }))).toBe(false);
+  });
+
+  it('should not prompt for a restart when a NIC is unplugged and the network of another NIC is swapped live', () => {
+    const page = savePage();
+    const newVM = nicVM(['nic-1', 'nic-2'], { absent: ['nic-2'] });
+
+    newVM.spec.template.spec.networks[0].multus.networkName = 'default/vlan-200';
+
+    expect(page._shouldPromptRestart(nicVM(['nic-1', 'nic-2']), newVM)).toBe(false);
+  });
+
+  it.each([
+    ['the VM is stopped', { isRunning: false }],
+    ['the VM does not support NIC hot-unplug', { canLiveUnplugNicOnEdit: false }],
+    ['the backend lists no node the VM can be migrated to', { migratableNodes: [] }],
+  ])('should remove the NIC as before when %s', async(_, opts) => {
+    const value = asValue(nicVM(['nic-1']), opts);
+
+    await savePage()._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => I.name)).toStrictEqual(['nic-1']);
+  });
+
+  it('should remove the NIC as before when the new spec pins the VM to the node it runs on', async() => {
+    // the backend still lists node-2 from the running pod, but the new affinity only allows node-1
+    const vm = nicVM(['nic-1']);
+
+    vm.spec.template.spec.affinity = {
+      nodeAffinity: {
+        requiredDuringSchedulingIgnoredDuringExecution: {
+          nodeSelectorTerms: [{
+            matchExpressions: [{
+              key: 'kubernetes.io/hostname', operator: 'In', values: ['node-1']
+            }]
+          }]
+        }
+      }
+    };
+    const value = asValue(vm);
+
+    await savePage()._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => I.name)).toStrictEqual(['nic-1']);
+  });
+
+  it('should remove the NIC as before when another change needs a restart anyway', async() => {
+    const value = asValue(nicVM(['nic-1'], { cores: 2 }));
+    const page = savePage();
+
+    await page._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => I.name)).toStrictEqual(['nic-1']);
+    expect(page._shouldPromptRestart(page.cloneVM, value)).toBe(true);
+  });
+
+  it('should keep a NIC that is still being unplugged when the VM is saved again', async() => {
+    const cloneVM = nicVM(['nic-1', 'nic-2'], { absent: ['nic-2'] });
+    const value = asValue(nicVM(['nic-1']));
+    const page = savePage(cloneVM);
+
+    await page._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => [I.name, I.state])).toStrictEqual([['nic-1', undefined], ['nic-2', 'absent']]);
+    expect(page._shouldPromptRestart(cloneVM, value)).toBe(false);
+  });
+
+  it('should still prompt for a restart when a NIC is removed without being saved as absent', () => {
+    expect(savePage()._shouldPromptRestart(nicVM(['nic-1', 'nic-2']), nicVM(['nic-1']))).toBe(true);
   });
 });
