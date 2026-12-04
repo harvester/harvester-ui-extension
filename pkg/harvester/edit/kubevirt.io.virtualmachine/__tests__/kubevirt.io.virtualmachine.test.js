@@ -1,4 +1,4 @@
-import { NETWORK_ATTACHMENT } from '@shell/config/types';
+import { NETWORK_ATTACHMENT, NODE } from '@shell/config/types';
 import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations';
 import HarvesterEditVM from '../index.vue';
 
@@ -28,15 +28,39 @@ function vm({ networks = ['vlan-100'], cores = 1, disks = [{ metadata: { name: '
   };
 }
 
-// The edit page's `this` for the restart check, `canLiveUpdateNADRef` comes from the VM model
-function editPage({ canLiveUpdateNADRef = true } = {}) {
-  const all = jest.fn((type) => (type === NETWORK_ATTACHMENT ? NADS : []));
+const NODES = ['node-1', 'node-2'].map((name) => ({
+  id: name, isMigratable: true, metadata: { name, labels: { 'kubernetes.io/hostname': name } }
+}));
+
+// The edit page's `this` for the restart check; `canLiveUpdateNADRef`, `nodeName` and the actions
+// come from the VM model. The VM runs on node-1.
+function editPage({
+  canLiveUpdateNADRef = true, liveNodeScheduling = true, migrate = true, nodes = NODES
+} = {}) {
+  const all = jest.fn((type) => {
+    if (type === NETWORK_ATTACHMENT) return NADS;
+    if (type === NODE) return nodes;
+
+    return [];
+  });
   const ctx = {
-    value:  { canLiveUpdateNADRef, metadata: { namespace: 'default' } },
-    $store: { getters: { 'harvester/all': all }, dispatch: jest.fn() },
+    value: {
+      canLiveUpdateNADRef,
+      liveNodeSchedulingFeatureEnabled: liveNodeScheduling,
+      nodeName:                         'node-1',
+      hasAction:                        (name) => migrate && name === 'migrate',
+      metadata:                         { namespace: 'default' },
+    },
+    $store: {
+      getters: {
+        'harvester/all':  all,
+        'harvester/byId': (type, id) => (type === NODE ? nodes.find((N) => N.id === id) : undefined),
+      },
+      dispatch: jest.fn(),
+    },
   };
 
-  ['_shouldPromptRestart', '_isLiveNetworkChange', '_compareDisksIgnoreStorage'].forEach((name) => {
+  ['_shouldPromptRestart', '_isLiveNetworkChange', '_compareDisksIgnoreStorage', '_canLiveUpdateScheduling', '_migrationTargets', '_hasMigrationTarget', '_keepRemovedNICsForLiveUnplug'].forEach((name) => {
     ctx[name] = HarvesterEditVM.methods[name].bind(ctx);
   });
 
@@ -115,27 +139,20 @@ function nicVM(names, { cores = 1, absent = [] } = {}) {
   };
 }
 
-const NODES = ['node-1', 'node-2'].map((name) => ({ metadata: { name, labels: { 'kubernetes.io/hostname': name } } }));
-
-function savePage(cloneVM = nicVM(['nic-1', 'nic-2'])) {
-  const ctx = editPage();
+function savePage(cloneVM = nicVM(['nic-1', 'nic-2']), opts = {}) {
+  const ctx = editPage(opts);
 
   ctx.mode = 'edit';
   ctx.cloneVM = cloneVM;
-  jest.spyOn(ctx.$store, 'dispatch').mockImplementation().mockResolvedValue(NODES);
-  ['_keepRemovedNICsForLiveUnplug', '_hasMigrationTarget'].forEach((name) => {
-    ctx[name] = HarvesterEditVM.methods[name].bind(ctx);
-  });
 
   return ctx;
 }
 
-const asValue = (vm, { canLiveUnplugNicOnEdit = true, isRunning = true, migratableNodes = ['node-2'] } = {}) => ({
+const asValue = (vm, { canLiveUnplugNicOnEdit = true, isRunning = true } = {}) => ({
   ...vm,
   canLiveUnplugNicOnEdit,
   isRunning,
-  hasAction: (name) => name === 'findMigratableNodes',
-  doAction:  jest.fn().mockResolvedValue({ nodes: migratableNodes }),
+  hasAction: (name) => name === 'migrate',
 });
 
 describe('edit: kubevirt.io.virtualmachine NIC removal', () => {
@@ -166,11 +183,19 @@ describe('edit: kubevirt.io.virtualmachine NIC removal', () => {
   it.each([
     ['the VM is stopped', { isRunning: false }],
     ['the VM does not support NIC hot-unplug', { canLiveUnplugNicOnEdit: false }],
-    ['the backend lists no node the VM can be migrated to', { migratableNodes: [] }],
   ])('should remove the NIC as before when %s', async(_, opts) => {
     const value = asValue(nicVM(['nic-1']), opts);
 
     await savePage()._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => I.name)).toStrictEqual(['nic-1']);
+  });
+
+  it('should remove the NIC as before when no other node can take the VM', async() => {
+    const value = asValue(nicVM(['nic-1']));
+    const nodes = [NODES[0], { ...NODES[1], isMigratable: false }];
+
+    await savePage(undefined, { nodes })._keepRemovedNICsForLiveUnplug(value);
 
     expect(value.spec.template.spec.domain.devices.interfaces.map((I) => I.name)).toStrictEqual(['nic-1']);
   });
@@ -220,5 +245,80 @@ describe('edit: kubevirt.io.virtualmachine NIC removal', () => {
 
   it('should still prompt for a restart when a NIC is removed without being saved as absent', () => {
     expect(savePage()._shouldPromptRestart(nicVM(['nic-1', 'nic-2']), nicVM(['nic-1']))).toBe(true);
+  });
+});
+
+describe('edit: kubevirt.io.virtualmachine node scheduling change', () => {
+  const pinned = (node, extra = {}) => {
+    const out = vm(extra);
+
+    out.spec.template.spec.nodeSelector = { 'kubernetes.io/hostname': node };
+
+    return out;
+  };
+
+  it('should not prompt for a restart when the VM is pinned to the node it runs on', () => {
+    expect(editPage()._shouldPromptRestart(vm(), pinned('node-1'))).toBe(false);
+  });
+
+  it('should not prompt for a restart when the VM is pinned to another node it can be migrated to', () => {
+    expect(editPage()._shouldPromptRestart(vm(), pinned('node-2'))).toBe(false);
+  });
+
+  it('should not prompt for a restart when only tolerations or pod anti-affinity change', () => {
+    const newVM = vm();
+
+    newVM.spec.template.spec.tolerations = [{ key: 'example.com/gpu', operator: 'Exists' }];
+    newVM.spec.template.spec.affinity = { podAntiAffinity: { preferredDuringSchedulingIgnoredDuringExecution: [] } };
+
+    expect(editPage()._shouldPromptRestart(vm(), newVM)).toBe(false);
+  });
+
+  it('should not prompt for a restart when the scheduling and the bridge network of a NIC change', () => {
+    expect(editPage()._shouldPromptRestart(vm(), pinned('node-2', { networks: ['vlan-200'] }))).toBe(false);
+  });
+
+  it.each([
+    ['the target node cannot take VMs', { nodes: [NODES[0], { ...NODES[1], isMigratable: false }] }, 'node-2'],
+    ['the VM cannot be live-migrated', { migrate: false }, 'node-2'],
+    ['no node matches', {}, 'node-3'],
+    ['the cluster does not support it', { liveNodeScheduling: false }, 'node-1'],
+  ])('should prompt for a restart when %s', (_, opts, node) => {
+    expect(editPage(opts)._shouldPromptRestart(vm(), pinned(node))).toBe(true);
+  });
+
+  it('should prompt for a restart when another setting changes as well', () => {
+    expect(editPage()._shouldPromptRestart(vm(), pinned('node-1', { cores: 2 }))).toBe(true);
+  });
+});
+
+describe('edit: kubevirt.io.virtualmachine node scheduling notice', () => {
+  const notice = (opts, nodeSelector) => {
+    const ctx = editPage(opts);
+
+    ctx.isEdit = true;
+    ctx.value.isRunning = true;
+    ctx.t = (key, args) => `${ key } ${ args.node }`;
+    ctx.spec = { template: { spec: nodeSelector ? { nodeSelector } : {} } };
+
+    return HarvesterEditVM.computed.liveNodeSchedulingNotice.call(ctx);
+  };
+
+  it('should not show a notice while the current node matches', () => {
+    expect(notice({}, { 'kubernetes.io/hostname': 'node-1' })).toBeNull();
+    expect(notice({})).toBeNull();
+  });
+
+  it('should tell that the VM is migrated when another node matches', () => {
+    expect(notice({}, { 'kubernetes.io/hostname': 'node-2' })).toStrictEqual({ color: 'info', label: 'harvester.virtualMachine.liveNodeScheduling.migrate node-1' });
+  });
+
+  it('should warn when no node the VM can move to matches', () => {
+    expect(notice({ migrate: false }, { 'kubernetes.io/hostname': 'node-2' }).color).toBe('warning');
+    expect(notice({}, { 'kubernetes.io/hostname': 'node-3' }).color).toBe('warning');
+  });
+
+  it('should not show a notice when the cluster does not support live scheduling changes', () => {
+    expect(notice({ liveNodeScheduling: false }, { 'kubernetes.io/hostname': 'node-2' })).toBeNull();
   });
 });

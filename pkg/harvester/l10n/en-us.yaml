@@ -745,6 +745,9 @@ harvester:
       label: CPU Model
       fetchError: 'Failed to load CPU model configuration: {error}'
       optionLabel: "{modelName} ({count} {count, plural, one {node} other {nodes}})"
+    liveNodeScheduling:
+      migrate: "The virtual machine runs on {node}, which does not match these rules. When you save, it is live-migrated to a matching node without a restart."
+      noTarget: "The virtual machine runs on {node}, which does not match these rules, and it cannot be live-migrated to a matching node now. When you save, you are asked to restart it."
     hotplug:
       title: Enable CPU and memory hotplug
       tooltip: The default maximum CPU and maximum memory are {hotPlugTimes} times based on CPU and memory.

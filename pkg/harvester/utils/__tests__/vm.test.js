@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import {
   getLatestMigration, liveSwapNADType, canLiveSwapNAD, isNADOnlyChange, isVMSpecChanged,
-  isInterfaceHotUnpluggable, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling
+  isInterfaceHotUnpluggable, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling, withoutSchedulingFields
 } from '../vm';
 
 const migration = (namespace, timestamp, vmiName = 'vm1') => ({
@@ -421,5 +421,29 @@ describe('nodeMatchesVMScheduling', () => {
 
     expect(nodeMatchesVMScheduling(node('a'), spec({ terms }))).toBe(true);
     expect(nodeMatchesVMScheduling(node('b'), spec({ terms }))).toBe(false);
+  });
+});
+
+describe('withoutSchedulingFields', () => {
+  const vm = (extra = {}) => ({ metadata: { name: 'vm' }, spec: { template: { spec: { domain: { cpu: { cores: 1 } }, ...extra } } } });
+
+  it('should drop affinity, node selector and tolerations and report a change', () => {
+    const { oldVM, newVM, schedulingChanged } = withoutSchedulingFields(vm(), vm({ nodeSelector: { a: 'b' }, tolerations: [{ key: 'k' }] }));
+
+    expect(newVM.spec).toStrictEqual(oldVM.spec);
+    expect(schedulingChanged).toBe(true);
+  });
+
+  it('should ignore the empty node affinity terms of the Node Scheduling form', () => {
+    const empty = vm({ affinity: { nodeAffinity: { preferredDuringSchedulingIgnoredDuringExecution: [] } } });
+
+    expect(withoutSchedulingFields(vm(), empty).schedulingChanged).toBe(false);
+  });
+
+  it('should keep other changes', () => {
+    const { oldVM, newVM } = withoutSchedulingFields(vm(), vm({ hostname: 'x', nodeSelector: { a: 'b' } }));
+
+    expect(newVM.spec.template.spec.hostname).toBe('x');
+    expect(oldVM.spec).not.toStrictEqual(newVM.spec);
   });
 });

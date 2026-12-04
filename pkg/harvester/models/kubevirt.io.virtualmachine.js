@@ -1407,6 +1407,12 @@ export default class VirtVm extends HarvesterResource {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('liveUnplugNicOnEdit') && !!this.actions?.removeNic;
   }
 
+  // KubeVirt applies node selector, affinity and toleration changes to a running VM without a
+  // restart, and Harvester live-migrates the VM when its node no longer matches
+  get liveNodeSchedulingFeatureEnabled() {
+    return this.$rootGetters['harvester-common/getFeatureEnabled']('liveNodeScheduling');
+  }
+
   get hotplugCdRomEnabled() {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('hotplugCdRom');
   }

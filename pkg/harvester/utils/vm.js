@@ -368,3 +368,41 @@ export function nodeMatchesVMScheduling(node, vmSpec) {
     return matchExpressions.every((R) => matchesRequirement(labels, R)) && matchFields.every((R) => matchesRequirement(fields, R));
   });
 }
+
+// VM spec fields that KubeVirt syncs to a running VMI without a restart (vmRolloutStrategy: LiveUpdate)
+const SCHEDULING_FIELDS = ['affinity', 'nodeSelector', 'tolerations'];
+
+/**
+ * Copies of two VMs without their scheduling fields (affinity, node selector, tolerations), and
+ * whether those fields differ. Comparing the copies tells whether anything else changed. The empty
+ * node affinity terms that the Node Scheduling form adds on load are ignored.
+ * @param {Object} oldVM
+ * @param {Object} newVM
+ * @returns {{ oldVM: Object, newVM: Object, schedulingChanged: Boolean }}
+ */
+export function withoutSchedulingFields(oldVM, newVM) {
+  const strip = (vm) => {
+    const out = { metadata: vm?.metadata, spec: clone(vm?.spec || {}) };
+    const spec = out.spec.template?.spec;
+    const fields = {};
+
+    if (spec) {
+      dropEmptyNodeAffinityTerms(out.spec);
+      SCHEDULING_FIELDS.forEach((field) => {
+        fields[field] = spec[field];
+        delete spec[field];
+      });
+    }
+
+    return { out, fields };
+  };
+
+  const oldStripped = strip(oldVM);
+  const newStripped = strip(newVM);
+
+  return {
+    oldVM:             oldStripped.out,
+    newVM:             newStripped.out,
+    schedulingChanged: !isEqual(oldStripped.fields, newStripped.fields),
+  };
+}
