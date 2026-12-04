@@ -137,7 +137,7 @@ export default {
 
       if (!current || nodeMatchesVMScheduling(current, this.spec)) return null;
 
-      const canMigrate = !!this.value.hasAction?.('migrate') && this._migrationTargets(this.spec).length > 0;
+      const canMigrate = !!this.value.isVMILiveMigratable && this._migrationTargets(this.spec).length > 0;
       const node = current.nameDisplay || current.id;
 
       return {
@@ -666,7 +666,7 @@ export default {
      * Whether a change to the scheduling fields (node selector, affinity, tolerations) of a running
      * VM can be applied without a restart. KubeVirt syncs them to the VMI; when the node the VM
      * runs on no longer matches, Harvester live-migrates the VM to a matching node, which needs a
-     * migratable VM and such a node.
+     * live-migratable VMI (the condition the Harvester controller checks) and such a node.
      * @param {Object} vmAfter - VM to save
      */
     _canLiveUpdateScheduling(vmAfter) {
@@ -676,7 +676,7 @@ export default {
 
       if (current && nodeMatchesVMScheduling(current, vmAfter.spec)) return true;
 
-      return !!this.value.hasAction?.('migrate') && this._migrationTargets(vmAfter.spec).length > 0;
+      return !!this.value.isVMILiveMigratable && this._migrationTargets(vmAfter.spec).length > 0;
     },
 
     _shouldPromptRestart(vmBefore, vmAfter) {

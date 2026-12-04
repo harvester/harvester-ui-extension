@@ -1409,6 +1409,13 @@ export default class VirtVm extends HarvesterResource {
 
   // KubeVirt applies node selector, affinity and toleration changes to a running VM without a
   // restart, and Harvester live-migrates the VM when its node no longer matches
+  // KubeVirt's LiveMigratable condition of the running VMI. Unlike the migrate action, it is also
+  // true for VMs pinned to a node with a hostname node selector, which Harvester can still move
+  // to the node they are pinned to
+  get isVMILiveMigratable() {
+    return (this.vmi?.status?.conditions || []).some((C) => C.type === 'LiveMigratable' && C.status === 'True');
+  }
+
   get liveNodeSchedulingFeatureEnabled() {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('liveNodeScheduling');
   }

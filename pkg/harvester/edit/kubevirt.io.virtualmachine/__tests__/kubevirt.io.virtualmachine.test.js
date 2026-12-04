@@ -48,6 +48,7 @@ function editPage({
       canLiveUpdateNADRef,
       liveNodeSchedulingFeatureEnabled: liveNodeScheduling,
       nodeName:                         'node-1',
+      isVMILiveMigratable:              migrate,
       hasAction:                        (name) => migrate && name === 'migrate',
       metadata:                         { namespace: 'default' },
     },
@@ -289,6 +290,16 @@ describe('edit: kubevirt.io.virtualmachine node scheduling change', () => {
 
   it('should prompt for a restart when another setting changes as well', () => {
     expect(editPage()._shouldPromptRestart(vm(), pinned('node-1', { cores: 2 }))).toBe(true);
+  });
+
+  it('should not prompt for a restart when a VM pinned to one node is pinned to another one', () => {
+    // Harvester offers no migrate action for a VM with a hostname node selector, but the VMI is
+    // live-migratable and the Harvester controller moves it
+    const page = editPage();
+
+    page.value.hasAction = () => false;
+
+    expect(page._shouldPromptRestart(pinned('node-1'), pinned('node-2'))).toBe(false);
   });
 });
 
