@@ -157,6 +157,20 @@ harvester:
         targetVolume:
           label: Target Volume
           placeholder: Select a target volume
+        targetMode:
+          label: Target
+          new: Create a new volume
+          existing: Use an existing volume
+        targetStorageClass:
+          label: Target Storage Class
+          placeholder: Select a storage class
+        targetName:
+          label: Target Volume Name
+        targetSize:
+          label: Size
+          tooSmall: The target volume must be at least {minGi} GiB to hold the source volume.
+        targetSummary: 'The new volume uses the {volumeMode} volume mode and {accessModes} access, as the storage class profile prefers. Minimum size: {minGi} GiB.'
+      cleanupFailed: The volume {name} was created, but it could not be removed. If the virtual machine does not use it, please delete the volume.
     dataMigration:
       title: Data Migration
       fields:
