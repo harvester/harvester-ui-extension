@@ -739,6 +739,10 @@ harvester:
 
   virtualMachine:
     label: Virtual Machines
+    migrationRetry:
+      attempts: '{count, plural, one {# storage migration attempt failed and is being retried.} other {# storage migration attempts failed and are being retried.}}'
+      phase: 'The last attempt failed in phase {phase}.'
+      noReason: 'No failure reason was reported. Check the events of the VirtualMachineInstanceMigration objects of this VM.'
     osType: OS Type
     osTypeTooltip: Selecting an image with an OS label on the Volumes tab may change the OS Type selection.
     cpuModel:
