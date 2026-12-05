@@ -61,7 +61,10 @@ function editPage({
     },
   };
 
-  ['_shouldPromptRestart', '_isLiveNetworkChange', '_compareDisksIgnoreStorage', '_canLiveUpdateScheduling', '_migrationTargets', '_hasMigrationTarget', '_keepRemovedNICsForLiveUnplug'].forEach((name) => {
+  [
+    '_shouldPromptRestart', '_isLiveNetworkChange', '_compareDisksIgnoreStorage', '_canLiveUpdateScheduling', '_migrationTargets', '_launcherPod',
+    '_hasMigrationTarget', '_keepRemovedNICsForLiveUnplug'
+  ].forEach((name) => {
     ctx[name] = HarvesterEditVM.methods[name].bind(ctx);
   });
 
@@ -304,6 +307,28 @@ describe('edit: kubevirt.io.virtualmachine node scheduling change', () => {
 
   it('should prompt for a restart when another setting changes as well', () => {
     expect(editPage()._shouldPromptRestart(vm(), pinned('node-1', { cores: 2 }))).toBe(true);
+  });
+
+  it('should prompt for a restart when the network of a NIC changes and the VM is pinned to the node it runs on', () => {
+    // the NAD swap needs a live migration, which the new node selector does not allow
+    expect(editPage()._shouldPromptRestart(vm(), pinned('node-1', { networks: ['vlan-200'] }))).toBe(true);
+  });
+
+  it.each([
+    ['the other node supports the host CPU model', 'EPYC-Genoa', false],
+    ['the host CPU model is not supported on the other node', 'Skylake-Server', true],
+  ])('should check the host-model CPU when %s', (_, targetModel, restart) => {
+    const nodes = [
+      { ...NODES[0], metadata: { name: 'node-1', labels: { ...NODES[0].metadata.labels, 'host-model-cpu.node.kubevirt.io/EPYC-Genoa': 'true' } } },
+      { ...NODES[1], metadata: { name: 'node-2', labels: { ...NODES[1].metadata.labels, [`cpu-model-migration.node.kubevirt.io/${ targetModel }`]: 'true' } } },
+    ];
+    const page = editPage({ nodes });
+
+    page.value.vmi = {
+      metadata: { uid: 'vmi-uid' }, spec: { domain: { cpu: { model: 'host-model' } } }, status: { nodeName: 'node-1' }
+    };
+
+    expect(page._shouldPromptRestart(vm(), pinned('node-2'))).toBe(restart);
   });
 
   it('should not prompt for a restart when a VM pinned to one node is pinned to another one', () => {

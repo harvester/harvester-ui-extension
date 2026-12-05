@@ -25,7 +25,7 @@ import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
 import {
   parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs,
-  nodeMatchesVMScheduling, withoutSchedulingFields
+  nodeMatchesVMScheduling, withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules
 } from '@pkg/utils/vm';
 import VM_MIXIN from '../../mixins/harvester-vm';
 import { HCI } from '../../types';
@@ -44,7 +44,7 @@ import Reserved from './VirtualMachineReserved';
 import Filesystem from './VirtualMachineFilesystem';
 import { Banner } from '@components/Banner';
 import MessageLink from '@shell/components/MessageLink';
-import { NETWORK_ATTACHMENT, NODE, STORAGE_CLASS } from '@shell/config/types';
+import { NETWORK_ATTACHMENT, NODE, POD, STORAGE_CLASS } from '@shell/config/types';
 
 export default {
   name: 'HarvesterEditVM',
@@ -97,6 +97,13 @@ export default {
   async fetch() {
     await VM_MIXIN.fetch.call(this);
     this.storageClassesLoaded = true;
+
+    // The running virt-launcher pod tells which CPU rules a migration target node must match
+    if (this.isEdit && this.value.isRunning && this.$store.getters['harvester/schemaFor'](POD)) {
+      try {
+        await this.$store.dispatch('harvester/findAll', { type: POD });
+      } catch (e) {}
+    }
   },
 
   data() {
@@ -650,14 +657,33 @@ export default {
     /**
      * Nodes the running VM can be live-migrated to with the given spec: other nodes that can take
      * VMs (not cordoned, not in maintenance) and match the node selector and required node affinity
-     * of the spec, which the migration target pod gets. The backend's findMigratableNodes is not
-     * used because it filters with the rules of the running pod (harvester/harvester#12537).
+     * of the spec, which the migration target pod gets, as well as the CPU rules that KubeVirt adds
+     * to that pod. The backend's findMigratableNodes is not used because it filters with the rules
+     * of the running pod (harvester/harvester#12537).
      * @param {Object} spec - VM spec to check
      */
     _migrationTargets(spec) {
       const current = this.value.nodeName;
+      const cpuRules = migrationTargetCPURules(
+        this.value.vmi || { spec: this.value.spec?.template?.spec },
+        this._launcherPod(),
+        this.$store.getters['harvester/byId'](NODE, current)
+      );
 
-      return this.$store.getters['harvester/all'](NODE).filter((N) => N.id !== current && N.isMigratable && nodeMatchesVMScheduling(N, spec));
+      return this.$store.getters['harvester/all'](NODE).filter((N) => N.id !== current && N.isMigratable && nodeMatchesVMScheduling(N, spec) && nodeMatchesCPURules(N, cpuRules));
+    },
+
+    // The running virt-launcher pod of the VM, on the node the VMI runs on
+    _launcherPod() {
+      const vmi = this.value.vmi;
+      const uid = vmi?.metadata?.uid;
+
+      if (!uid) return undefined;
+
+      return (this.$store.getters['harvester/all'](POD) || []).find((P) => P.metadata?.labels?.['kubevirt.io/created-by'] === uid &&
+        P.spec?.nodeName === vmi.status?.nodeName &&
+        P.status?.phase === 'Running'
+      );
     },
 
     async _hasMigrationTarget(value) {
@@ -709,7 +735,11 @@ export default {
       if (!isVMSpecChanged(oldVM, newVM)) return false;
 
       // A running VM that can be live-migrated picks up NAD-only changes via KubeVirt LiveUpdateNADRef
-      return !this._isLiveNetworkChange(oldVM, newVM);
+      if (!this._isLiveNetworkChange(oldVM, newVM)) return true;
+
+      // The NAD swap is applied with a live migration, so a node must match the complete new spec
+      // (for example, not a new node affinity that pins the VM to the node it runs on)
+      return this._migrationTargets(vmAfter.spec).length === 0;
     },
 
     _isLiveNetworkChange(oldVM, newVM) {

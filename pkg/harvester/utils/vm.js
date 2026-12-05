@@ -406,6 +406,96 @@ export function nodeMatchesVMScheduling(node, vmSpec) {
   });
 }
 
+const CPU_MODEL_LABEL = 'cpu-model.node.kubevirt.io/';
+const CPU_FEATURE_LABEL = 'cpu-feature.node.kubevirt.io/';
+const CPU_VENDOR_LABEL = 'cpu-vendor.node.kubevirt.io/';
+const HOST_MODEL_MIGRATION_LABEL = 'cpu-model-migration.node.kubevirt.io/';
+const HOST_MODEL_CPU_LABEL = 'host-model-cpu.node.kubevirt.io/';
+const HOST_MODEL_REQUIRED_FEATURES_LABEL = 'host-model-required-features.node.kubevirt.io/';
+const OBSOLETE_HOST_MODEL_LABEL = 'node-labeller.kubevirt.io/obsolete-host-model';
+const CPU_MODE_HOST_MODEL = 'host-model';
+const CPU_MODE_HOST_PASSTHROUGH = 'host-passthrough';
+
+// Whether a node label key is one that KubeVirt manages, such as kubevirt.io/schedulable or
+// cpu-model.node.kubevirt.io/<model>
+function isKubeVirtNodeLabel(key) {
+  const [prefix, ...rest] = key.split('/');
+
+  return rest.length > 0 && (prefix === 'kubevirt.io' || prefix.endsWith('.kubevirt.io'));
+}
+
+/**
+ * Node rules that KubeVirt adds to the migration target pod of a running VMI, on top of the node
+ * selector and node affinity of the VM:
+ * - the node labels under kubevirt.io domains in the node selector of the running virt-launcher
+ *   pod, such as the CPU model and CPU feature labels (from the VMI spec when the pod is unknown);
+ * - for the host-model CPU, the host CPU model and its required features of the source node,
+ *   unless the pod has them from an earlier migration;
+ * - the CPU vendor of the source node, unless the pod has one;
+ * - no node with a CPU feature that the VMI forbids or, for the host-model CPU, with an obsolete
+ *   host model.
+ *
+ * User rules of the running pod are not used: they may be older than the VM spec.
+ * @param {Object} vmi - running VMI (or an object with the VMI spec)
+ * @param {Object} launcherPod - running virt-launcher pod of the VMI, if known
+ * @param {Object} sourceNode - node the VMI runs on
+ * @returns {{ nodeSelector: Object, rejectLabels: Array }}
+ */
+export function migrationTargetCPURules(vmi, launcherPod, sourceNode) {
+  const cpu = vmi?.spec?.domain?.cpu;
+  const model = cpu?.model;
+  const features = cpu?.features || [];
+  const podNodeSelector = launcherPod?.spec?.nodeSelector;
+  const sourceLabels = sourceNode?.metadata?.labels || {};
+  const nodeSelector = {};
+
+  if (podNodeSelector) {
+    Object.entries(podNodeSelector).forEach(([key, value]) => {
+      if (isKubeVirtNodeLabel(key)) nodeSelector[key] = value;
+    });
+  } else {
+    if (model && model !== CPU_MODE_HOST_MODEL && model !== CPU_MODE_HOST_PASSTHROUGH) {
+      nodeSelector[`${ CPU_MODEL_LABEL }${ model }`] = 'true';
+    }
+    features.filter((F) => !F.policy || F.policy === 'require').forEach((F) => {
+      nodeSelector[`${ CPU_FEATURE_LABEL }${ F.name }`] = 'true';
+    });
+  }
+
+  if (model === CPU_MODE_HOST_MODEL && !Object.keys(nodeSelector).some((key) => key.includes(CPU_FEATURE_LABEL) || key.includes(HOST_MODEL_MIGRATION_LABEL))) {
+    Object.entries(sourceLabels).forEach(([key, value]) => {
+      if (key.startsWith(HOST_MODEL_CPU_LABEL)) {
+        nodeSelector[`${ HOST_MODEL_MIGRATION_LABEL }${ key.slice(HOST_MODEL_CPU_LABEL.length) }`] = value;
+      } else if (key.startsWith(HOST_MODEL_REQUIRED_FEATURES_LABEL)) {
+        nodeSelector[`${ CPU_FEATURE_LABEL }${ key.slice(HOST_MODEL_REQUIRED_FEATURES_LABEL.length) }`] = value;
+      }
+    });
+  }
+
+  if (!Object.keys(nodeSelector).some((key) => key.startsWith(CPU_VENDOR_LABEL))) {
+    const vendor = Object.keys(sourceLabels).find((key) => key.startsWith(CPU_VENDOR_LABEL));
+
+    if (vendor) nodeSelector[vendor] = 'true';
+  }
+
+  const rejectLabels = features.filter((F) => F.policy === 'forbid').map((F) => `${ CPU_FEATURE_LABEL }${ F.name }`);
+
+  if (!model || model === CPU_MODE_HOST_MODEL) rejectLabels.push(OBSOLETE_HOST_MODEL_LABEL);
+
+  return { nodeSelector, rejectLabels };
+}
+
+/**
+ * Whether a node matches the rules returned by `migrationTargetCPURules`.
+ * @param {Object} node
+ * @param {{ nodeSelector: Object, rejectLabels: Array }} rules
+ */
+export function nodeMatchesCPURules(node, { nodeSelector = {}, rejectLabels = [] } = {}) {
+  const labels = node?.metadata?.labels || {};
+
+  return Object.entries(nodeSelector).every(([key, value]) => labels[key] === value) && !rejectLabels.some((key) => key in labels);
+}
+
 // VM spec fields that KubeVirt syncs to a running VMI without a restart (vmRolloutStrategy: LiveUpdate)
 const SCHEDULING_FIELDS = ['affinity', 'nodeSelector', 'tolerations'];
 

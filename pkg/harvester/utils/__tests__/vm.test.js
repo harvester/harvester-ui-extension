@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import {
   getLatestMigration, liveSwapNADType, canLiveSwapNAD, isNADOnlyChange, isVMSpecChanged,
   isInterfaceHotUnpluggable, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling,
-  withoutSchedulingFields
+  withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules
 } from '../vm';
 
 const migration = (namespace, timestamp, vmiName = 'vm1') => ({
@@ -389,6 +389,67 @@ describe('withoutAbsentNICs', () => {
 
     expect(oldVM.metadata).toBe(vm.metadata);
     expect(oldVM.spec).toStrictEqual(vm.spec);
+  });
+});
+
+describe('migrationTargetCPURules', () => {
+  const vmi = (cpu) => ({ spec: { domain: { cpu } } });
+  const pod = (nodeSelector) => ({ spec: { nodeSelector } });
+  const node = (labels) => ({ metadata: { labels } });
+
+  it('should keep the KubeVirt node labels of the running pod, not its user rules', () => {
+    const rules = migrationTargetCPURules(vmi({ model: 'EPYC-Rome' }), pod({
+      'kubevirt.io/schedulable':                'true',
+      'cpu-model.node.kubevirt.io/EPYC-Rome':   'true',
+      'cpu-feature.node.kubevirt.io/spec-ctrl': 'true',
+      zone:                                     'zone1',
+      'kubernetes.io/hostname':                 'node-1',
+    }), node({}));
+
+    expect(rules.nodeSelector).toStrictEqual({
+      'kubevirt.io/schedulable':                'true',
+      'cpu-model.node.kubevirt.io/EPYC-Rome':   'true',
+      'cpu-feature.node.kubevirt.io/spec-ctrl': 'true',
+    });
+    expect(rules.rejectLabels).toStrictEqual([]);
+  });
+
+  it('should take the CPU model and required features from the VMI when the pod is unknown', () => {
+    const rules = migrationTargetCPURules(vmi({ model: 'EPYC-Rome', features: [{ name: 'ssbd' }, { name: 'hle', policy: 'forbid' }] }), undefined, node({}));
+
+    expect(rules.nodeSelector).toStrictEqual({ 'cpu-model.node.kubevirt.io/EPYC-Rome': 'true', 'cpu-feature.node.kubevirt.io/ssbd': 'true' });
+    expect(rules.rejectLabels).toStrictEqual(['cpu-feature.node.kubevirt.io/hle']);
+  });
+
+  it('should require the host CPU model, its required features and the vendor of the source node for host-model', () => {
+    const rules = migrationTargetCPURules(vmi({ model: 'host-model' }), pod({ 'kubevirt.io/schedulable': 'true' }), node({
+      'host-model-cpu.node.kubevirt.io/EPYC-Genoa':           'true',
+      'host-model-required-features.node.kubevirt.io/svm':    'true',
+      'cpu-vendor.node.kubevirt.io/AMD':                      'true',
+      'cpu-model.node.kubevirt.io/EPYC-Genoa':                'true',
+    }));
+
+    expect(rules.nodeSelector).toStrictEqual({
+      'kubevirt.io/schedulable':                         'true',
+      'cpu-model-migration.node.kubevirt.io/EPYC-Genoa': 'true',
+      'cpu-feature.node.kubevirt.io/svm':                'true',
+      'cpu-vendor.node.kubevirt.io/AMD':                 'true',
+    });
+    expect(rules.rejectLabels).toStrictEqual(['node-labeller.kubevirt.io/obsolete-host-model']);
+  });
+
+  it('should keep the host CPU model of an earlier migration for host-model', () => {
+    const rules = migrationTargetCPURules(vmi({ model: 'host-model' }), pod({ 'cpu-model-migration.node.kubevirt.io/EPYC-Rome': 'true' }), node({ 'host-model-cpu.node.kubevirt.io/EPYC-Genoa': 'true' }));
+
+    expect(rules.nodeSelector).toStrictEqual({ 'cpu-model-migration.node.kubevirt.io/EPYC-Rome': 'true' });
+  });
+
+  it('should match nodes against the rules', () => {
+    const rules = { nodeSelector: { 'cpu-model.node.kubevirt.io/EPYC-Rome': 'true' }, rejectLabels: ['cpu-feature.node.kubevirt.io/hle'] };
+
+    expect(nodeMatchesCPURules(node({ 'cpu-model.node.kubevirt.io/EPYC-Rome': 'true' }), rules)).toBe(true);
+    expect(nodeMatchesCPURules(node({}), rules)).toBe(false);
+    expect(nodeMatchesCPURules(node({ 'cpu-model.node.kubevirt.io/EPYC-Rome': 'true', 'cpu-feature.node.kubevirt.io/hle': 'true' }), rules)).toBe(false);
   });
 });
 
