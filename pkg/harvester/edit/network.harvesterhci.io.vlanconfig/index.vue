@@ -189,11 +189,13 @@ export default {
 
           set(map, `${ nic.name }.total`, 1);
           set(map, `${ nic.name }.down`, nic.state === 'down' ? 1 : 0);
-          set(map, `${ nic.name }.speeds`, [nic.speed]);
+          set(map, `${ nic.name }.speeds`, nic.state === 'down' ? [] : [nic.speed]);
         } else if (findBy(out, 'name', nic.name)) {
           set(map, `${ nic.name }.total`, map[nic.name].total + 1);
           set(map, `${ nic.name }.down`, nic.state === 'down' ? map[nic.name].down + 1 : map[nic.name].down);
-          map[nic.name].speeds.push(nic.speed);
+          if (nic.state !== 'down') {
+            map[nic.name].speeds.push(nic.speed);
+          }
         }
       });
 

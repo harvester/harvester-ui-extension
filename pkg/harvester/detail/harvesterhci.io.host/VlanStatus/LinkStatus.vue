@@ -23,7 +23,8 @@ export default {
 
   computed: {
     speed() {
-      return formatLinkSpeed(this.value.speed);
+      // Some drivers keep reporting the last speed after the link goes down.
+      return this.value.state === 'down' ? '' : formatLinkSpeed(this.value.speed);
     },
   },
 };
