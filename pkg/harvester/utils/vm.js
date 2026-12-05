@@ -232,6 +232,43 @@ function insertAtOldIndex(list, items) {
 }
 
 /**
+ * The interfaces and networks of `newVM` with the NICs that were already `state: absent` in
+ * `oldVM` put back as they are. Those NICs are still being hot-unplugged and are hidden in the
+ * form, so they are missing from `newVM`; saving without them would delete them from the spec.
+ *
+ * Returns undefined when there is nothing to put back.
+ * @param {Object} oldVM - VM as loaded in the form
+ * @param {Object} newVM - VM to save
+ * @returns {{ interfaces: Array, networks: Array }|undefined}
+ */
+export function keepAbsentNICs(oldVM, newVM) {
+  const oldInterfaces = oldVM?.spec?.template?.spec?.domain?.devices?.interfaces || [];
+  const oldNetworks = oldVM?.spec?.template?.spec?.networks || [];
+  const newInterfaces = newVM?.spec?.template?.spec?.domain?.devices?.interfaces || [];
+  const newNetworks = newVM?.spec?.template?.spec?.networks || [];
+  const newNames = new Set([...newInterfaces, ...newNetworks].map((I) => I.name));
+
+  const absent = oldInterfaces
+    .map((item, index) => ({ item: clone(item), index }))
+    .filter(({ item }) => item.state === NIC_STATE_ABSENT && !newNames.has(item.name));
+
+  if (!absent.length) return undefined;
+
+  const absentNames = new Set(absent.map(({ item }) => item.name));
+  const absentNetworks = oldNetworks
+    .map((item, index) => ({ item: clone(item), index }))
+    .filter(({ item }) => absentNames.has(item.name));
+
+  const interfaces = clone(newInterfaces);
+  const networks = clone(newNetworks);
+
+  insertAtOldIndex(interfaces, absent);
+  insertAtOldIndex(networks, absentNetworks);
+
+  return { interfaces, networks };
+}
+
+/**
  * The interfaces and networks of `newVM` with the NICs removed in the form kept as
  * `state: absent`, so that KubeVirt hot-unplugs them with a live migration instead of requiring a
  * restart. KubeVirt removes absent interfaces from the VM spec once the unplug is done. NICs that

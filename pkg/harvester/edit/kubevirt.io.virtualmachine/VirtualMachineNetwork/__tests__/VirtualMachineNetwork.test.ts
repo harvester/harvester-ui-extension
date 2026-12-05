@@ -37,6 +37,42 @@ describe('component: VirtualMachineNetwork', () => {
     expect(wrapper.find(BANNER).exists()).toBe(false);
   });
 
+  it('should not reuse the name of a NIC that is being unplugged when a NIC is added', async() => {
+    const vm = {
+      spec: {
+        template: {
+          spec: {
+            domain: {
+              devices: {
+                interfaces: [
+                  {
+                    name: 'nic-1', bridge: {}, state: 'absent'
+                  },
+                  { name: 'nic-2', bridge: {} },
+                ]
+              }
+            }
+          }
+        }
+      }
+    };
+    const wrapper = mount(VirtualMachineNetwork, {
+      props: {
+        mode:  _EDIT,
+        vm,
+        value: [nic('nic-2', 'default/vlan-200')],
+      },
+      global: { mocks: { $store: store } },
+    });
+
+    await wrapper.find('button.bg-primary').trigger('click');
+
+    expect(wrapper.emitted('update:value')?.[0]?.[0]).toStrictEqual([
+      expect.objectContaining({ name: 'nic-2' }),
+      expect.objectContaining({ name: 'nic-3' }),
+    ]);
+  });
+
   describe('live NIC removal banner', () => {
     const UNPLUG_BANNER = '[data-testid="banner-live-unplug-nic"]';
 
