@@ -24,7 +24,7 @@ import {
 } from '../../config/harvester-map';
 import { HCI_SETTING } from '../../config/settings';
 import { HCI } from '../../types';
-import { parseVolumeClaimTemplates, EMPTY_IMAGE } from '../../utils/vm';
+import { parseVolumeClaimTemplates, EMPTY_IMAGE, keepAbsentNICs } from '../../utils/vm';
 import impl, { isCloudConfig, QGA_JSON, USB_TABLET } from './impl';
 import { GIBIBYTE } from '../../utils/unit';
 import { VOLUME_MODE, ACCESS_MODE, FILESYSTEM_SOURCE_TYPE } from '@pkg/harvester/config/types';
@@ -676,7 +676,8 @@ export default {
       const annotations = vm.metadata?.annotations || {};
       const staticIpPrefix = `${ HCI_ANNOTATIONS.STATIC_IP }/`;
 
-      const out = interfaces.map( (I, index) => {
+      // NICs being hot-unplugged (state: absent) are not shown; the edit page keeps them in the spec
+      const out = interfaces.filter((I) => I.state !== 'absent').map( (I, index) => {
         const network = networks.find( (N) => I.name === N.name);
 
         const type = I.sriov ? 'sriov' : I.bridge ? 'bridge' : 'masquerade';
@@ -1199,7 +1200,19 @@ export default {
       });
 
       const specInterfaces = this.spec?.template?.spec?.domain?.devices?.interfaces;
-      const mergedInterfaces = this.mergeInterfaceList(specInterfaces, interfaces);
+      let mergedInterfaces = this.mergeInterfaceList(specInterfaces, interfaces);
+
+      // NICs being hot-unplugged (state: absent) have no row: carry them over from the spec, so
+      // they are not dropped (for example, when the YAML view is opened) and their names stay used
+      const absent = keepAbsentNICs(
+        { spec: this.spec },
+        { spec: { template: { spec: { domain: { devices: { interfaces: mergedInterfaces } }, networks } } } }
+      );
+
+      if (absent) {
+        mergedInterfaces = absent.interfaces;
+        networks.splice(0, networks.length, ...absent.networks);
+      }
 
       const devices = {
         ...this.spec.template.spec.domain.devices,
