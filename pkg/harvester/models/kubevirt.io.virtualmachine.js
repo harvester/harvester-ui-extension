@@ -1105,6 +1105,7 @@ export default class VirtVm extends HarvesterResource {
 
   // KubeVirt keeps retrying a storage migration (VolumesChange=True) with a new VirtualMachineInstanceMigration
   // after each failed attempt, so the badge stays in a migrating state. Report the failed attempts of the current run.
+  // KubeVirt garbage-collects old finalized migrations, so the count is a lower bound ("at least N").
   get migrationRetry() {
     const conditions = this.status?.conditions || [];
     const volumesChange = conditions.find((c) => c.type === VOLUMES_CHANGE && c.status === 'True');
