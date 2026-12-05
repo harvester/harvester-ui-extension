@@ -8,6 +8,7 @@ export const HCI = {
   VM:                   'kubevirt.io.virtualmachine',
   VMI:                  'kubevirt.io.virtualmachineinstance',
   VMIM:                 'kubevirt.io.virtualmachineinstancemigration',
+  KUBEVIRT:             'kubevirt.io.kubevirt',
   VM_TEMPLATE:          'harvesterhci.io.virtualmachinetemplate',
   VM_VERSION:           'harvesterhci.io.virtualmachinetemplateversion',
   IMAGE:                'harvesterhci.io.virtualmachineimage',

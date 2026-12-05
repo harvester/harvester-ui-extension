@@ -25,7 +25,7 @@ import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
 import {
   parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs,
-  nodeMatchesVMScheduling, withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules
+  nodeMatchesVMScheduling, withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules, migrationTargetNodeSelector
 } from '@pkg/utils/vm';
 import VM_MIXIN from '../../mixins/harvester-vm';
 import { HCI } from '../../types';
@@ -45,6 +45,9 @@ import Filesystem from './VirtualMachineFilesystem';
 import { Banner } from '@components/Banner';
 import MessageLink from '@shell/components/MessageLink';
 import { NETWORK_ATTACHMENT, NODE, POD, STORAGE_CLASS } from '@shell/config/types';
+
+const LAUNCHER_CREATED_BY_LABEL = 'kubevirt.io/created-by';
+const KUBEVIRT_ID = 'harvester-system/kubevirt';
 
 export default {
   name: 'HarvesterEditVM',
@@ -98,11 +101,10 @@ export default {
     await VM_MIXIN.fetch.call(this);
     this.storageClassesLoaded = true;
 
-    // The running virt-launcher pod tells which CPU rules a migration target node must match
-    if (this.isEdit && this.value.isRunning && this.$store.getters['harvester/schemaFor'](POD)) {
-      try {
-        await this.$store.dispatch('harvester/findAll', { type: POD });
-      } catch (e) {}
+    // The running virt-launcher pod and the KubeVirt configuration tell which rules KubeVirt adds
+    // to the migration target pod
+    if (this.isEdit && this.value.isRunning) {
+      await Promise.all([this._loadLauncherPods(), this._loadClusterWideNodeSelectors()]);
     }
   },
 
@@ -119,16 +121,18 @@ export default {
 
     return {
       cloneVM,
-      count:                2,
-      templateId:           '',
-      templateVersionId:    '',
-      namePrefix:           '',
-      isSingle:             true,
-      isOpen:               false,
+      count:                    2,
+      templateId:               '',
+      templateVersionId:        '',
+      namePrefix:               '',
+      isSingle:                 true,
+      isOpen:                   false,
       hostname,
       isRestartImmediately,
       customizeDisplayName,
-      storageClassesLoaded: false,
+      storageClassesLoaded:     false,
+      launcherPods:             [],
+      clusterWideNodeSelectors: {},
     };
   },
 
@@ -670,7 +674,14 @@ export default {
         this.$store.getters['harvester/byId'](NODE, current)
       );
 
-      return this.$store.getters['harvester/all'](NODE).filter((N) => N.id !== current && N.isMigratable && nodeMatchesVMScheduling(N, spec) && nodeMatchesCPURules(N, cpuRules));
+      const nodeSelector = migrationTargetNodeSelector(spec, {
+        vmi:                      this.value.vmi,
+        launcherPod:              this._launcherPod(),
+        clusterWideNodeSelectors: this.clusterWideNodeSelectors,
+      });
+      const targetSpec = { ...spec, template: { ...spec?.template, spec: { ...spec?.template?.spec, nodeSelector } } };
+
+      return this.$store.getters['harvester/all'](NODE).filter((N) => N.id !== current && N.isMigratable && nodeMatchesVMScheduling(N, targetSpec) && nodeMatchesCPURules(N, cpuRules));
     },
 
     // The running virt-launcher pod of the VM, on the node the VMI runs on
@@ -680,10 +691,42 @@ export default {
 
       if (!uid) return undefined;
 
-      return (this.$store.getters['harvester/all'](POD) || []).find((P) => P.metadata?.labels?.['kubevirt.io/created-by'] === uid &&
+      return (this.launcherPods || []).find((P) => P.metadata?.labels?.[LAUNCHER_CREATED_BY_LABEL] === uid &&
         P.spec?.nodeName === vmi.status?.nodeName &&
         P.status?.phase === 'Running'
       );
+    },
+
+    // Loads only the virt-launcher pods of the VMI, from its namespace
+    async _loadLauncherPods() {
+      const uid = this.value.vmi?.metadata?.uid;
+
+      if (!uid || !this.$store.getters['harvester/schemaFor'](POD)) return;
+
+      try {
+        const pods = await this.$store.dispatch('harvester/findMatching', {
+          type:      POD,
+          selector:  `${ LAUNCHER_CREATED_BY_LABEL }=${ uid }`,
+          namespace: this.value.metadata?.namespace,
+        });
+
+        this.launcherPods = (pods || []).filter((P) => P.metadata?.labels?.[LAUNCHER_CREATED_BY_LABEL] === uid);
+      } catch (e) {
+        this.launcherPods = [];
+      }
+    },
+
+    // The cluster-wide node selectors of the KubeVirt configuration, none when they cannot be read
+    async _loadClusterWideNodeSelectors() {
+      this.clusterWideNodeSelectors = {};
+
+      if (!this.$store.getters['harvester/schemaFor'](HCI.KUBEVIRT)) return;
+
+      try {
+        const kubevirt = await this.$store.dispatch('harvester/find', { type: HCI.KUBEVIRT, id: KUBEVIRT_ID });
+
+        this.clusterWideNodeSelectors = kubevirt?.spec?.configuration?.developerConfiguration?.nodeSelectors || {};
+      } catch (e) {}
     },
 
     async _hasMigrationTarget(value) {

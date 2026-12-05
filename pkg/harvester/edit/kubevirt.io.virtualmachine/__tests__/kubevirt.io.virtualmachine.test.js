@@ -1,4 +1,5 @@
-import { NETWORK_ATTACHMENT, NODE } from '@shell/config/types';
+import { NETWORK_ATTACHMENT, NODE, POD } from '@shell/config/types';
+import { HCI } from '@pkg/harvester/types';
 import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations';
 import HarvesterEditVM from '../index.vue';
 
@@ -63,7 +64,7 @@ function editPage({
 
   [
     '_shouldPromptRestart', '_isLiveNetworkChange', '_compareDisksIgnoreStorage', '_canLiveUpdateScheduling', '_migrationTargets', '_launcherPod',
-    '_hasMigrationTarget', '_keepRemovedNICsForLiveUnplug'
+    '_hasMigrationTarget', '_keepRemovedNICsForLiveUnplug', '_loadLauncherPods', '_loadClusterWideNodeSelectors'
   ].forEach((name) => {
     ctx[name] = HarvesterEditVM.methods[name].bind(ctx);
   });
@@ -312,6 +313,115 @@ describe('edit: kubevirt.io.virtualmachine node scheduling change', () => {
   it('should prompt for a restart when the network of a NIC changes and the VM is pinned to the node it runs on', () => {
     // the NAD swap needs a live migration, which the new node selector does not allow
     expect(editPage()._shouldPromptRestart(vm(), pinned('node-1', { networks: ['vlan-200'] }))).toBe(true);
+  });
+
+  describe('rules KubeVirt adds to the migration target pod', () => {
+    const labeled = (labels) => [
+      NODES[0],
+      { ...NODES[1], metadata: { name: 'node-2', labels: { ...NODES[1].metadata.labels, ...labels } } },
+    ];
+    const runningPod = (nodeSelector) => ({
+      metadata: { labels: { 'kubevirt.io/created-by': 'vmi-uid' } }, spec: { nodeName: 'node-1', nodeSelector }, status: { phase: 'Running' }
+    });
+    const pageWith = ({
+      nodes, clusterWideNodeSelectors, architecture, launcherPods = []
+    }) => {
+      const page = editPage({ nodes });
+
+      page.clusterWideNodeSelectors = clusterWideNodeSelectors;
+      page.launcherPods = launcherPods;
+      page.value.vmi = {
+        metadata: { uid: 'vmi-uid' }, spec: architecture ? { architecture } : {}, status: { nodeName: 'node-1' }
+      };
+
+      return page;
+    };
+
+    it.each([
+      ['the other node matches the cluster-wide node selectors', { pool: 'vm' }, false],
+      ['the other node does not match the cluster-wide node selectors', { pool: 'other' }, true],
+    ])('should prompt for a restart only when no node matches: %s', (_, labels, restart) => {
+      const page = pageWith({ nodes: labeled(labels), clusterWideNodeSelectors: { pool: 'vm' } });
+
+      expect(page._shouldPromptRestart(vm(), pinned('node-2'))).toBe(restart);
+    });
+
+    it('should let the node selector of the VM override the cluster-wide node selectors', () => {
+      const page = pageWith({ nodes: labeled({ pool: 'gpu' }), clusterWideNodeSelectors: { pool: 'vm' } });
+      const newVM = pinned('node-2');
+
+      newVM.spec.template.spec.nodeSelector.pool = 'gpu';
+
+      expect(page._shouldPromptRestart(vm(), newVM)).toBe(false);
+    });
+
+    it.each([
+      ['the running pod has the architecture selector and the other node has another architecture', { 'kubernetes.io/arch': 'amd64' }, 'arm64', true],
+      ['the running pod has the architecture selector and the other node matches it', { 'kubernetes.io/arch': 'amd64' }, 'amd64', false],
+      ['the running pod has no architecture selector', {}, 'arm64', false],
+    ])('should check the architecture when %s', (_, podSelector, nodeArch, restart) => {
+      const page = pageWith({
+        nodes: labeled({ 'kubernetes.io/arch': nodeArch }), architecture: 'amd64', launcherPods: [runningPod(podSelector)]
+      });
+
+      expect(page._shouldPromptRestart(vm(), pinned('node-2'))).toBe(restart);
+    });
+  });
+
+  describe('loading the rules', () => {
+    const loadingPage = (dispatch, schemas = [POD, HCI.KUBEVIRT]) => {
+      const page = editPage();
+
+      page.value.vmi = { metadata: { uid: 'vmi-uid' }, status: { nodeName: 'node-1' } };
+      page.$store.getters['harvester/schemaFor'] = (type) => schemas.includes(type);
+      jest.spyOn(page.$store, 'dispatch').mockImplementation(dispatch);
+
+      return page;
+    };
+
+    it('should load only the virt-launcher pods of the VMI, from its namespace', async() => {
+      const pod = { metadata: { labels: { 'kubevirt.io/created-by': 'vmi-uid' } } };
+      const other = { metadata: { labels: { 'kubevirt.io/created-by': 'other-uid' } } };
+      const page = loadingPage(() => Promise.resolve([pod, other]));
+
+      await page._loadLauncherPods();
+
+      expect(page.$store.dispatch).toHaveBeenCalledTimes(1);
+      expect(page.$store.dispatch).toHaveBeenCalledWith('harvester/findMatching', {
+        type: POD, selector: 'kubevirt.io/created-by=vmi-uid', namespace: 'default'
+      });
+      expect(page.launcherPods).toStrictEqual([pod]);
+    });
+
+    it('should not load pods when the VMI is unknown', async() => {
+      const page = loadingPage(() => Promise.resolve([]));
+
+      page.value.vmi = undefined;
+      await page._loadLauncherPods();
+
+      expect(page.$store.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('should read the cluster-wide node selectors of the KubeVirt CR', async() => {
+      const page = loadingPage(() => Promise.resolve({ spec: { configuration: { developerConfiguration: { nodeSelectors: { pool: 'vm' } } } } }));
+
+      await page._loadClusterWideNodeSelectors();
+
+      expect(page.$store.dispatch).toHaveBeenCalledWith('harvester/find', { type: HCI.KUBEVIRT, id: 'harvester-system/kubevirt' });
+      expect(page.clusterWideNodeSelectors).toStrictEqual({ pool: 'vm' });
+    });
+
+    it.each([
+      ['the KubeVirt CR cannot be read', () => Promise.reject(new Error('forbidden')), undefined],
+      ['the KubeVirt CR has no node selectors', () => Promise.resolve({ spec: { configuration: {} } }), undefined],
+      ['the user has no access to KubeVirt CRs', () => Promise.resolve({}), [POD]],
+    ])('should use no cluster-wide node selectors when %s', async(_, dispatch, schemas) => {
+      const page = loadingPage(dispatch, schemas);
+
+      await page._loadClusterWideNodeSelectors();
+
+      expect(page.clusterWideNodeSelectors).toStrictEqual({});
+    });
   });
 
   it.each([

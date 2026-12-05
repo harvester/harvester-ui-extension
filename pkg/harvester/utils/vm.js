@@ -485,6 +485,32 @@ export function migrationTargetCPURules(vmi, launcherPod, sourceNode) {
   return { nodeSelector, rejectLabels };
 }
 
+const ARCH_LABEL = 'kubernetes.io/arch';
+
+/**
+ * The node selector of the migration target pod of a running VMI for a VM spec, as KubeVirt renders
+ * it: the architecture selector, then the cluster-wide node selectors of the KubeVirt configuration,
+ * then the node selector of the VM, each one overriding the previous ones. The architecture
+ * selector is kept only when the running virt-launcher pod has it: KubeVirt drops it when
+ * cross-architecture virtualization is enabled.
+ * @param {Object} vmSpec - VM spec to check
+ * @param {Object} options
+ * @param {Object} options.vmi - running VMI
+ * @param {Object} options.launcherPod - running virt-launcher pod of the VMI, if known
+ * @param {Object} options.clusterWideNodeSelectors - `developerConfiguration.nodeSelectors` of the KubeVirt CR
+ * @returns {Object} node selector
+ */
+export function migrationTargetNodeSelector(vmSpec, { vmi, launcherPod, clusterWideNodeSelectors } = {}) {
+  const out = {};
+  const arch = (vmi?.spec?.architecture || '').toLowerCase();
+
+  if (arch && launcherPod?.spec?.nodeSelector?.[ARCH_LABEL] === arch) out[ARCH_LABEL] = arch;
+
+  return {
+    ...out, ...(clusterWideNodeSelectors || {}), ...(vmSpec?.template?.spec?.nodeSelector || {})
+  };
+}
+
 /**
  * Whether a node matches the rules returned by `migrationTargetCPURules`.
  * @param {Object} node

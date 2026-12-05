@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import {
   getLatestMigration, liveSwapNADType, canLiveSwapNAD, isNADOnlyChange, isVMSpecChanged,
   isInterfaceHotUnpluggable, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling,
-  withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules
+  withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules, migrationTargetNodeSelector
 } from '../vm';
 
 const migration = (namespace, timestamp, vmiName = 'vm1') => ({
@@ -450,6 +450,42 @@ describe('migrationTargetCPURules', () => {
     expect(nodeMatchesCPURules(node({ 'cpu-model.node.kubevirt.io/EPYC-Rome': 'true' }), rules)).toBe(true);
     expect(nodeMatchesCPURules(node({}), rules)).toBe(false);
     expect(nodeMatchesCPURules(node({ 'cpu-model.node.kubevirt.io/EPYC-Rome': 'true', 'cpu-feature.node.kubevirt.io/hle': 'true' }), rules)).toBe(false);
+  });
+});
+
+describe('migrationTargetNodeSelector', () => {
+  const spec = (nodeSelector) => ({ template: { spec: nodeSelector ? { nodeSelector } : {} } });
+  const vmi = (architecture) => ({ spec: architecture ? { architecture } : {} });
+  const pod = (nodeSelector) => ({ spec: { nodeSelector } });
+
+  it('should add the cluster-wide node selectors of the KubeVirt configuration', () => {
+    expect(migrationTargetNodeSelector(spec({ zone: 'a' }), { clusterWideNodeSelectors: { pool: 'vm' } })).toStrictEqual({ pool: 'vm', zone: 'a' });
+  });
+
+  it('should let the node selector of the VM override the cluster-wide ones', () => {
+    expect(migrationTargetNodeSelector(spec({ pool: 'gpu' }), { clusterWideNodeSelectors: { pool: 'vm' } })).toStrictEqual({ pool: 'gpu' });
+  });
+
+  it('should treat a missing KubeVirt configuration as no cluster-wide node selectors', () => {
+    expect(migrationTargetNodeSelector(spec({ zone: 'a' }), { clusterWideNodeSelectors: undefined })).toStrictEqual({ zone: 'a' });
+  });
+
+  it('should keep the architecture selector when the running pod has it', () => {
+    expect(migrationTargetNodeSelector(spec(), {
+      vmi: vmi('AMD64'), launcherPod: pod({ 'kubernetes.io/arch': 'amd64' }), clusterWideNodeSelectors: { pool: 'vm' }
+    })).toStrictEqual({ 'kubernetes.io/arch': 'amd64', pool: 'vm' });
+  });
+
+  it.each([
+    ['the running pod does not have it (cross-architecture virtualization)', vmi('amd64'), pod({})],
+    ['the running pod is unknown', vmi('amd64'), undefined],
+    ['the VMI has no architecture', vmi(), pod({ 'kubernetes.io/arch': 'amd64' })],
+  ])('should not add the architecture selector when %s', (_, vmiArg, launcherPod) => {
+    expect(migrationTargetNodeSelector(spec(), { vmi: vmiArg, launcherPod })).toStrictEqual({});
+  });
+
+  it('should let the node selector of the VM override the architecture selector', () => {
+    expect(migrationTargetNodeSelector(spec({ 'kubernetes.io/arch': 'arm64' }), { vmi: vmi('amd64'), launcherPod: pod({ 'kubernetes.io/arch': 'amd64' }) })).toStrictEqual({ 'kubernetes.io/arch': 'arm64' });
   });
 });
 
