@@ -590,6 +590,22 @@ harvester:
       ksmtuned: Ksmtuned
       hugepages: Hugepages
       seeder: Out-of-band Access
+      nics: Physical NICs
+    nics:
+      description: Switches and other devices discovered on each physical NIC with LLDP and CDP. The information refreshes about every 30 seconds.
+      nic: NIC
+      speed: Speed
+      device: Connected to
+      port: Switch port
+      vlan: Port VLAN
+      address: Management address
+      phy: Port type
+      protocol: Protocol
+      noNeighbor: No LLDP or CDP neighbor discovered
+      linkDown: Link down
+      neighborCount: "{count, plural, =0 {no neighbors} =1 {1 neighbor} other {# neighbors}}"
+      disabled: Neighbor discovery is disabled. To enable it, set spec.neighborDiscovery.mode to Receive or TransmitReceive on the "nic" LinkMonitor.
+      manyNeighbors: "{nics}: more than one neighbor is reported. Managed switches do not forward LLDP frames, so a switch without LLDP support (for example an unmanaged switch) is probably in the path, and some of these devices are not directly connected."
     detail:
       kvm:
         disableMessage: Hardware-based virtualization is disabled or not supported. Hardware-based virtualization must be enabled before creating any virtual machines.
