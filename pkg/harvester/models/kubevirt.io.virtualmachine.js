@@ -1392,6 +1392,21 @@ export default class VirtVm extends HarvesterResource {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('hotplugNic');
   }
 
+  get liveUpdateNADRefFeatureEnabled() {
+    return this.$rootGetters['harvester-common/getFeatureEnabled']('liveUpdateNADRef');
+  }
+
+  // A running VM that can be live-migrated picks up a NAD change via KubeVirt LiveUpdateNADRef
+  get canLiveUpdateNADRef() {
+    return this.liveUpdateNADRefFeatureEnabled && !!this.actions?.migrate;
+  }
+
+  // A running VM that supports hot-unplugging NICs (the backend only offers removeNic then)
+  // removes the NICs deleted in the edit page with a live migration instead of a restart
+  get canLiveUnplugNicOnEdit() {
+    return this.$rootGetters['harvester-common/getFeatureEnabled']('liveUnplugNicOnEdit') && !!this.actions?.removeNic;
+  }
+
   get hotplugCdRomEnabled() {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('hotplugCdRom');
   }

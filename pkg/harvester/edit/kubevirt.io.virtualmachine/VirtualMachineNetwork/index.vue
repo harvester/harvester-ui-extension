@@ -1,5 +1,6 @@
 <script>
 import InfoBox from '@shell/components/InfoBox';
+import { Banner } from '@components/Banner';
 import { RadioGroup } from '@components/Form/Radio';
 import { NETWORK_ATTACHMENT } from '@shell/config/types';
 import { sortBy } from '@shell/utils/sort';
@@ -12,7 +13,7 @@ import Base from './base';
 
 export default {
   components: {
-    InfoBox, Base, RadioGroup
+    InfoBox, Base, RadioGroup, Banner
   },
 
   emits: ['update:value', 'update:networkBootFirst'],
@@ -45,6 +46,16 @@ export default {
     networkBootFirst: {
       type:    Boolean,
       default: true
+    },
+
+    namespace: {
+      type:    String,
+      default: ''
+    },
+
+    canLiveUpdateNADRef: {
+      type:    Boolean,
+      default: false
     }
   },
 
@@ -92,6 +103,13 @@ export default {
 
     vmState() {
       return this.vm?.stateDisplay;
+    },
+
+    // NICs removed in the form that the VM unplugs with a live migration when it is saved
+    liveUnpluggedNics() {
+      if (this.mode !== 'edit' || !this.vm?.canLiveUnplugNicOnEdit) return [];
+
+      return [...this.hotunpluggableNics].filter((name) => !this.rows.some((R) => R.name === name));
     },
 
     hasNetworkBoot() {
@@ -146,7 +164,8 @@ export default {
       return (networks || []).map((network) => ({
         ...network,
         isHotunpluggable: this.hotunpluggableNics.has(network.name),
-        rowKeyId:         network.rowKeyId || randomStr(10)
+        // keep the key of an existing row, so its Base component is not recreated
+        rowKeyId:         network.rowKeyId || this.rows?.find((R) => R.name === network.name)?.rowKeyId || randomStr(10)
       }));
     },
 
@@ -181,12 +200,15 @@ export default {
     },
 
     generateName() {
+      // NICs being hot-unplugged (state: absent) are not shown as rows, but keep their names in the VM spec
+      const specInterfaces = this.vm?.spec?.template?.spec?.domain?.devices?.interfaces || [];
+      const used = new Set([...this.rows, ...specInterfaces].map((O) => O.name));
       let name = '';
       let hasUsed = true;
 
       while (hasUsed) {
         name = `nic-${ this.nameIdx }`;
-        hasUsed = this.rows.find( (O) => O.name === name);
+        hasUsed = used.has(name);
         this.nameIdx++;
       }
 
@@ -206,9 +228,15 @@ export default {
 
 <template>
   <div>
+    <Banner
+      v-if="liveUnpluggedNics.length"
+      color="info"
+      data-testid="banner-live-unplug-nic"
+      :label="t('harvester.virtualMachine.network.liveUnplugNic', { names: liveUnpluggedNics.join(', ') })"
+    />
     <InfoBox
       v-for="(row, i) in rows"
-      :key="i"
+      :key="row.rowKeyId"
     >
       <div class="box-title mb-10">
         <h3>
@@ -238,6 +266,8 @@ export default {
         :mode="mode"
         :is-single="isSingle"
         :network-option="networkOption"
+        :namespace="namespace"
+        :can-live-update-n-a-d-ref="canLiveUpdateNADRef"
         @update="update"
       />
     </InfoBox>
