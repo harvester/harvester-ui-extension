@@ -1,7 +1,8 @@
 import { reactive } from 'vue';
 import {
   getLatestMigration, liveSwapNADType, canLiveSwapNAD, isNADOnlyChange, isVMSpecChanged,
-  isInterfaceHotUnpluggable, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling, withoutSchedulingFields
+  isInterfaceHotUnpluggable, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs, nodeMatchesVMScheduling,
+  withoutSchedulingFields
 } from '../vm';
 
 const migration = (namespace, timestamp, vmiName = 'vm1') => ({
@@ -290,6 +291,27 @@ describe('isInterfaceHotUnpluggable', () => {
     ['an absent state', bridgeNIC('nic-1', { state: 'absent' })],
   ])('should be false for %s', (_, iface) => {
     expect(isInterfaceHotUnpluggable(iface)).toBe(false);
+  });
+});
+
+describe('keepAbsentNICs', () => {
+  const nic1 = bridgeNIC('nic-1');
+  const nic2 = bridgeNIC('nic-2');
+  const absent = { ...nic2, state: 'absent' };
+
+  it('should put back a NIC that is still being unplugged, with its network, at its old position', () => {
+    const kept = keepAbsentNICs(nicVM([absent, nic1]), nicVM([nic1]));
+
+    expect(kept.interfaces).toStrictEqual([absent, nic1]);
+    expect(kept.networks.map((N) => N.name)).toStrictEqual(['nic-2', 'nic-1']);
+  });
+
+  it('should not put back NICs that are removed in the form', () => {
+    expect(keepAbsentNICs(nicVM([nic1, nic2]), nicVM([nic1]))).toBeUndefined();
+  });
+
+  it('should not put back an absent NIC whose name is used again', () => {
+    expect(keepAbsentNICs(nicVM([nic1, absent]), nicVM([nic1, nic2]))).toBeUndefined();
   });
 });
 

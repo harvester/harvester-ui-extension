@@ -244,6 +244,20 @@ describe('edit: kubevirt.io.virtualmachine NIC removal', () => {
     expect(page._shouldPromptRestart(cloneVM, value)).toBe(false);
   });
 
+  it.each([
+    ['another change needs a restart', { vm: () => nicVM(['nic-1'], { cores: 2 }) }],
+    ['the VM is stopped', { vm: () => nicVM(['nic-1']), opts: { isRunning: false } }],
+    ['the backend lists no node the VM can be migrated to', { vm: () => nicVM(['nic-1']), opts: { migratableNodes: [] } }],
+  ])('should keep a NIC that is still being unplugged when %s', async(_, { vm, opts }) => {
+    const cloneVM = nicVM(['nic-1', 'nic-2'], { absent: ['nic-2'] });
+    const value = asValue(vm(), opts);
+
+    await savePage(cloneVM)._keepRemovedNICsForLiveUnplug(value);
+
+    expect(value.spec.template.spec.domain.devices.interfaces.map((I) => [I.name, I.state])).toStrictEqual([['nic-1', undefined], ['nic-2', 'absent']]);
+    expect(value.spec.template.spec.networks.map((N) => N.name)).toStrictEqual(['nic-1', 'nic-2']);
+  });
+
   it('should still prompt for a restart when a NIC is removed without being saved as absent', () => {
     expect(savePage()._shouldPromptRestart(nicVM(['nic-1', 'nic-2']), nicVM(['nic-1']))).toBe(true);
   });

@@ -24,7 +24,7 @@ import { INTERNAL_STORAGE_CLASS } from '../../config/types';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
 import {
-  parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged, keepRemovedNICsAsAbsent, withoutAbsentNICs,
+  parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs,
   nodeMatchesVMScheduling, withoutSchedulingFields
 } from '@pkg/utils/vm';
 import VM_MIXIN from '../../mixins/harvester-vm';
@@ -616,7 +616,17 @@ export default {
      * in the change needs a restart; otherwise the NICs are removed and the restart dialog is shown.
      */
     async _keepRemovedNICsForLiveUnplug(value) {
-      if (this.mode !== 'edit' || !value.isRunning || !value.canLiveUnplugNicOnEdit) return;
+      if (this.mode !== 'edit') return;
+
+      // NICs that are still being unplugged are hidden in the form: keep them whatever else changes
+      const stillAbsent = keepAbsentNICs(this.cloneVM, value);
+
+      if (stillAbsent) {
+        value.spec.template.spec.domain.devices.interfaces = stillAbsent.interfaces;
+        value.spec.template.spec.networks = stillAbsent.networks;
+      }
+
+      if (!value.isRunning || !value.canLiveUnplugNicOnEdit) return;
 
       const kept = keepRemovedNICsAsAbsent(this.cloneVM, value);
 

@@ -200,12 +200,15 @@ export default {
     },
 
     generateName() {
+      // NICs being hot-unplugged (state: absent) are not shown as rows, but keep their names in the VM spec
+      const specInterfaces = this.vm?.spec?.template?.spec?.domain?.devices?.interfaces || [];
+      const used = new Set([...this.rows, ...specInterfaces].map((O) => O.name));
       let name = '';
       let hasUsed = true;
 
       while (hasUsed) {
         name = `nic-${ this.nameIdx }`;
-        hasUsed = this.rows.find( (O) => O.name === name);
+        hasUsed = used.has(name);
         this.nameIdx++;
       }
 
