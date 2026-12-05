@@ -25,18 +25,37 @@ export function physicalNics(linkMonitors = [], nodeName) {
   return Object.values(byName).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function shareAddress(a, b) {
+  const x = a.managementAddresses || [];
+  const y = b.managementAddresses || [];
+
+  return !x.length || !y.length || x.some((ip) => y.includes(ip));
+}
+
 /**
  * Merges the LLDP and CDP entries that a switch sends for the same port.
+ *
+ * Entries of the same protocol are never merged: the agent already reports one
+ * entry per protocol, chassis ID, and port ID, so two LLDP entries are two
+ * devices even when they share a system name and port ID (for example two
+ * factory-named switches). An LLDP entry and a CDP entry are merged only when
+ * they have the same device name and port ID, do not list different management
+ * addresses, and the match is unambiguous.
  */
 export function mergeNeighbors(neighbors = []) {
   const merged = [];
 
   neighbors.forEach((n) => {
+    const protocol = n.protocol.toUpperCase();
     const device = n.systemName || n.chassisID;
-    const found = merged.find((m) => m.device === device && m.portID === n.portID);
+    const candidates = merged.filter((m) => m.device === device &&
+      m.portID === n.portID &&
+      !m.protocols.includes(protocol) &&
+      shareAddress(m, n));
+    const found = candidates.length === 1 ? candidates[0] : undefined;
 
     if (found) {
-      found.protocols = [...new Set([...found.protocols, n.protocol.toUpperCase()])].sort();
+      found.protocols = [...found.protocols, protocol].sort();
       found.managementAddresses = [...new Set([...found.managementAddresses, ...(n.managementAddresses || [])])];
       ['portDescription', 'systemDescription', 'vlan', 'mtu', 'mauType', 'chassisID'].forEach((k) => {
         if (!found[k] && n[k]) {
@@ -49,7 +68,7 @@ export function mergeNeighbors(neighbors = []) {
     merged.push({
       ...n,
       device,
-      protocols:           [n.protocol.toUpperCase()],
+      protocols:           [protocol],
       managementAddresses: [...(n.managementAddresses || [])],
     });
   });
@@ -97,7 +116,7 @@ export function neighborRows(nics = []) {
     neighbors.forEach((n) => {
       rows.push({
         ...base,
-        id:          `${ nic.name }/${ n.device }/${ n.portID }`,
+        id:          `${ nic.name }/${ n.protocol }/${ n.chassisID }/${ n.portID }`,
         device:      n.device,
         description: n.systemDescription,
         port:        formatPort(n),

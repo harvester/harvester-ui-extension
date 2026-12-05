@@ -52,6 +52,34 @@ describe('link neighbors', () => {
     expect(merged[0].managementAddresses).toStrictEqual(['10.0.0.6']);
   });
 
+  it('keeps neighbors with the same name and port but different chassis IDs apart', () => {
+    const otherLLDP = {
+      ...mikrotikLLDP, chassisID: 'd0:ea:11:00:00:01', managementAddresses: ['192.168.88.1'],
+    };
+    const merged = mergeNeighbors([mikrotikLLDP, otherLLDP]);
+
+    expect(merged).toHaveLength(2);
+    expect(merged.map((m) => m.managementAddresses)).toStrictEqual([['10.0.0.6'], ['192.168.88.1']]);
+    expect(nicsWithManyNeighbors([{ name: 'eno1', neighbors: [mikrotikLLDP, otherLLDP] }])).toStrictEqual(['eno1']);
+
+    const rows = neighborRows([{ name: 'eno1', neighbors: [mikrotikLLDP, otherLLDP] }]);
+
+    expect(new Set(rows.map((r) => r.id)).size).toBe(2);
+  });
+
+  it('does not merge CDP into an LLDP entry with other addresses or an ambiguous match', () => {
+    const otherLLDP = {
+      ...mikrotikLLDP, chassisID: 'd0:ea:11:00:00:01', managementAddresses: ['192.168.88.1'],
+    };
+
+    expect(mergeNeighbors([otherLLDP, mikrotikCDP])).toHaveLength(2);
+
+    const noAddrLLDP = { ...mikrotikLLDP, managementAddresses: [] };
+    const noAddrOther = { ...noAddrLLDP, chassisID: 'd0:ea:11:00:00:01' };
+
+    expect(mergeNeighbors([noAddrLLDP, noAddrOther, mikrotikCDP])).toHaveLength(3);
+  });
+
   it('builds one row per neighbor and one row for a NIC without neighbors', () => {
     const rows = neighborRows(physicalNics(linkMonitors, 'n1'));
 
