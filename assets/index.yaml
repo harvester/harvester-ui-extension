@@ -14,9 +14,9 @@ entries:
       catalog.cattle.io/ui-extensions-version: '>= 3.0.0 < 4.0.0'
     apiVersion: v2
     appVersion: 1.10.0-dev
-    created: "2026-11-24T11:58:14.758687314Z"
+    created: "2026-12-09T00:18:33.768529207Z"
     description: Rancher UI Extension for Harvester
-    digest: 32bac26c3b964e08ae4434c8938a82b5f5e9d3875fca45439242298245b7da02
+    digest: a143b33fe30b26a4f9eaea58bb6c6afb034f5f2eb03c69dab8f475789758d3db
     icon: https://raw.githubusercontent.com/harvester/harvester-ui-extension/main/pkg/harvester/icon.svg
     name: harvester
     type: application
@@ -419,4 +419,4 @@ entries:
     urls:
     - assets/harvester/harvester-1.6.0-rc6.tgz
     version: 1.6.0-rc6
-generated: "2026-11-24T11:58:14.757889947Z"
+generated: "2026-12-09T00:18:33.767999082Z"
