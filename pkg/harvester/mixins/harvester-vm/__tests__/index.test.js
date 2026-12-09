@@ -1,5 +1,7 @@
 import VM_MIXIN from '../index';
 import impl from '../impl';
+import { SOURCE_TYPE } from '../../../config/harvester-map';
+import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations';
 
 const USER_ERROR = 'harvester.virtualMachine.cloudConfig.user.invalidYaml';
 const NETWORK_ERROR = 'harvester.virtualMachine.cloudConfig.network.invalidYaml';
@@ -135,6 +137,27 @@ describe('mixin: harvester-vm', () => {
 
     it('should add the header to cloud-config typed without one', () => {
       expect(userDataFor('password: test\n')).toBe('#cloud-config\npassword: test\n');
+    });
+  });
+
+  describe('parseVolumeClaimTemplate', () => {
+    const DELETED_IMAGE = 'default/image-deleted';
+
+    function imageIdFor(row) {
+      const form = { images: [] };
+      const out = VM_MIXIN.methods.parseVolumeClaimTemplate.call(form, {
+        source: SOURCE_TYPE.IMAGE, image: DELETED_IMAGE, size: '10Gi', ...row
+      }, 'disk-0');
+
+      return out.metadata.annotations[HCI_ANNOTATIONS.IMAGE_ID];
+    }
+
+    it('should keep the deleted image ID for an existing disk', () => {
+      expect(imageIdFor({ realName: 'vm-disk-0' })).toBe(DELETED_IMAGE);
+    });
+
+    it('should not keep a stale image ID for a new disk', () => {
+      expect(imageIdFor({})).toBe('');
     });
   });
 });
