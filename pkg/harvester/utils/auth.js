@@ -31,6 +31,21 @@ export function getHarvesterUser(getters) {
 }
 
 export const LOGIN_URL = '/v1-public/login';
+export const FIRST_LOGIN_URL = '/v1-public/firstLogin';
+export const SET_PASSWORD_URL = '/v1-public/setPassword';
+export const UPDATE_PASSWORD_URL = '/v1-public/updatePassword';
+
+/**
+ * The minimum length of a new password. Keep it in step with the server (`util.MinPasswordLength`
+ * in harvester/harvester), which rejects shorter ones too.
+ */
+export const PASSWORD_MIN_LENGTH = 12;
+
+export const PASSWORD_ERRORS = {
+  // The session is missing or has expired
+  UNAUTHORIZED: 'unauthorized',
+  FAILED:       'failed',
+};
 
 export const LOGIN_ERRORS = {
   CLIENT:              'client',
@@ -155,4 +170,91 @@ export function answerAuthProvidersLocally(store) {
 
     return config;
   });
+}
+
+/**
+ * Whether the default admin still has to set its password: `GET /v1-public/firstLogin`
+ * returns 200 then, and an error status otherwise.
+ */
+export async function isFirstLogin(store) {
+  try {
+    const res = await store.dispatch('management/request', {
+      url:                  FIRST_LOGIN_URL,
+      method:               'get',
+      redirectUnauthorized: false,
+    }, { root: true });
+
+    return res?._status === 200;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Post a form encoded body, the password endpoints read their fields with `FormValue`.
+ *
+ * The endpoints need a session: the server takes the user from the `R_SESS` cookie
+ * (it sets `X-User-ID` from the token), so the request doesn't name the user.
+ * A 401 is returned to the caller instead of the shell's logout, which does nothing
+ * on the setup page (the session isn't marked as logged in on auth pages).
+ */
+async function postPasswordForm(store, url, fields) {
+  try {
+    return await store.dispatch('management/request', {
+      url,
+      method:               'post',
+      headers:              { 'content-type': 'application/x-www-form-urlencoded' },
+      data:                 new URLSearchParams(fields).toString(),
+      redirectUnauthorized: false,
+    }, { root: true });
+  } catch (err) {
+    if (err?._status === 401) {
+      return Promise.reject(PASSWORD_ERRORS.UNAUTHORIZED);
+    }
+
+    return Promise.reject(err?.message || PASSWORD_ERRORS.FAILED);
+  }
+}
+
+/**
+ * First login: set the default admin's password, no current password needed.
+ * The server only allows it while the default admin must change its password.
+ */
+export function setPassword(store, { password }) {
+  return postPasswordForm(store, SET_PASSWORD_URL, { password });
+}
+
+/**
+ * Change the logged in user's password, the server checks the current one.
+ */
+export function updatePassword(store, { password, newPassword }) {
+  return postPasswordForm(store, UPDATE_PASSWORD_URL, { password, newPassword });
+}
+
+/**
+ * Check a new password, returns the i18n errors to show (`{ key, args }`).
+ *
+ * A mismatch is only reported once the confirmation has been typed, and the
+ * current password, when given, can't be reused.
+ */
+export function newPasswordErrors({ password = '', confirm = '', current = '' }) {
+  const errors = [];
+
+  if (password && password.length < PASSWORD_MIN_LENGTH) {
+    errors.push({ key: 'harvester.auth.password.errors.minLength', args: { min: PASSWORD_MIN_LENGTH } });
+  }
+
+  if (confirm && password !== confirm) {
+    errors.push({ key: 'changePassword.errors.mismatchedPassword' });
+  }
+
+  if (current && password && password === current) {
+    errors.push({ key: 'harvester.auth.password.errors.sameAsCurrent' });
+  }
+
+  return errors;
+}
+
+export function isNewPasswordValid(fields) {
+  return !!fields.password && fields.password === fields.confirm && !newPasswordErrors(fields).length;
 }

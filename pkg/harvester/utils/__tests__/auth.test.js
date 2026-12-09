@@ -1,6 +1,8 @@
 import {
-  answerAuthProvidersLocally, harvesterLocalLogin, initStandaloneSession, routeLogoutToHarvester,
-  LOCAL_AUTH_PROVIDER, LOGIN_ERRORS, LOGIN_URL, LOGOUT_URL, STANDALONE_PRINCIPAL_ID
+  answerAuthProvidersLocally, harvesterLocalLogin, initStandaloneSession, isFirstLogin, isNewPasswordValid,
+  newPasswordErrors, routeLogoutToHarvester, setPassword, updatePassword,
+  FIRST_LOGIN_URL, LOCAL_AUTH_PROVIDER, LOGIN_ERRORS, LOGIN_URL, LOGOUT_URL, PASSWORD_ERRORS, PASSWORD_MIN_LENGTH,
+  SET_PASSWORD_URL, STANDALONE_PRINCIPAL_ID, UPDATE_PASSWORD_URL
 } from '../auth';
 
 describe('harvesterLocalLogin', () => {
@@ -116,5 +118,83 @@ describe('answerAuthProvidersLocally', () => {
 
   it('leaves other requests alone', () => {
     expect(interceptor()('/v1-public/login').adapter).toBeUndefined();
+  });
+});
+
+describe('isFirstLogin', () => {
+  it('is true when the endpoint returns 200', async() => {
+    const store = { dispatch: jest.fn().mockResolvedValue({ _status: 200 }) };
+
+    await expect(isFirstLogin(store)).resolves.toBe(true);
+    expect(store.dispatch).toHaveBeenCalledWith('management/request', {
+      url: FIRST_LOGIN_URL, method: 'get', redirectUnauthorized: false
+    }, { root: true });
+  });
+
+  it('is false when the endpoint returns an error', async() => {
+    const store = { dispatch: jest.fn().mockRejectedValue({ _status: 500 }) };
+
+    await expect(isFirstLogin(store)).resolves.toBe(false);
+  });
+});
+
+describe('setPassword and updatePassword', () => {
+  const formRequest = (url, data) => ['management/request', {
+    url,
+    method:               'post',
+    headers:              { 'content-type': 'application/x-www-form-urlencoded' },
+    data,
+    redirectUnauthorized: false,
+  }, { root: true }];
+
+  it('posts the new password as a form, the server takes the user from the session', async() => {
+    const store = { dispatch: jest.fn().mockResolvedValue({ _status: 200 }) };
+
+    await setPassword(store, { password: 'n3w&pass' });
+
+    expect(store.dispatch).toHaveBeenCalledWith(...formRequest(SET_PASSWORD_URL, 'password=n3w%26pass'));
+  });
+
+  it('posts the current and new password as a form', async() => {
+    const store = { dispatch: jest.fn().mockResolvedValue({ _status: 200 }) };
+
+    await updatePassword(store, { password: 'old', newPassword: 'new' });
+
+    expect(store.dispatch).toHaveBeenCalledWith(...formRequest(UPDATE_PASSWORD_URL, 'password=old&newPassword=new'));
+  });
+
+  it.each([
+    [{ _status: 401 }, PASSWORD_ERRORS.UNAUTHORIZED],
+    [{ _status: 500, message: 'boom' }, 'boom'],
+    [{ _status: 500 }, PASSWORD_ERRORS.FAILED],
+  ])('maps the error %o to %s', async(err, expected) => {
+    const store = { dispatch: jest.fn().mockRejectedValue(err) };
+
+    await expect(setPassword(store, { password: 'x' })).rejects.toBe(expected);
+  });
+});
+
+describe('newPasswordErrors', () => {
+  const long = 'a'.repeat(PASSWORD_MIN_LENGTH);
+
+  it('accepts a long enough, confirmed password', () => {
+    expect(newPasswordErrors({ password: long, confirm: long })).toStrictEqual([]);
+    expect(isNewPasswordValid({ password: long, confirm: long })).toBe(true);
+  });
+
+  it('rejects a short password', () => {
+    expect(newPasswordErrors({ password: 'short' }).map((e) => e.key)).toStrictEqual(['harvester.auth.password.errors.minLength']);
+  });
+
+  it('rejects a mismatched confirmation, once typed', () => {
+    expect(newPasswordErrors({ password: long })).toStrictEqual([]);
+    expect(newPasswordErrors({ password: long, confirm: 'b' }).map((e) => e.key)).toStrictEqual(['changePassword.errors.mismatchedPassword']);
+    expect(isNewPasswordValid({ password: long })).toBe(false);
+  });
+
+  it('rejects reusing the current password', () => {
+    expect(newPasswordErrors({
+      password: long, confirm: long, current: long
+    }).map((e) => e.key)).toStrictEqual(['harvester.auth.password.errors.sameAsCurrent']);
   });
 });

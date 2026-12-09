@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from '@shell/composables/useI18n';
 import { USERNAME } from '@shell/config/cookies';
 import { LOGGED_OUT, TIMED_OUT, _FLAGGED } from '@shell/config/query-params';
@@ -13,10 +13,11 @@ import Password from '@shell/components/form/Password';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import { Checkbox } from '@components/Form/Checkbox';
 import { Banner } from '@components/Banner';
-import { harvesterLocalLogin, LOGIN_ERRORS } from '../../../utils/auth';
+import { harvesterLocalLogin, isFirstLogin, LOGIN_ERRORS } from '../../../utils/auth';
 
 const store = useStore();
 const route = useRoute();
+const router = useRouter();
 const { t } = useI18n(store);
 
 const username = ref('');
@@ -25,6 +26,8 @@ const remember = ref(false);
 const err = ref(null);
 const timedOut = ref(route.query[TIMED_OUT] === _FLAGGED);
 const loggedOut = ref(route.query[LOGGED_OUT] === _FLAGGED);
+// The default admin hasn't set its password yet
+const firstLogin = ref(false);
 
 const usernameInput = ref(null);
 
@@ -54,6 +57,8 @@ const loginMessages = computed(() => {
     out.push({ message: errorMessage.value, variant: 'error' });
   } else if (timedOut.value) {
     out.push({ message: t('login.loginAgain'), variant: 'info' });
+  } else if (firstLogin.value) {
+    out.push({ message: t('harvester.auth.firstLogin.banner'), variant: 'info' });
   } else if (loggedOut.value) {
     out.push({ message: t('login.loggedOut'), variant: 'success' });
   }
@@ -90,6 +95,12 @@ async function login(buttonCb) {
   rememberUsername();
   buttonCb(true);
 
+  if (firstLogin.value) {
+    router.replace({ name: 'auth-setup' });
+
+    return;
+  }
+
   // Go to the dashboard root (`/dashboard/` on a cluster, `/` in dev) with a full page load,
   // so the app boots again with the new session. Its index page then picks the destination.
   window.location.href = process.env.routerBase || '/';
@@ -103,6 +114,8 @@ onMounted(async() => {
 
   await nextTick();
   usernameInput.value?.focus();
+
+  firstLogin.value = await isFirstLogin(store);
 });
 </script>
 

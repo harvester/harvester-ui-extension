@@ -92,6 +92,18 @@ harvester:
     favicon:
       tip: 'Upload an icon to replace the [[Harvester]] favicon in the browser tab. Max file size is 20KB'
   productLabel: '[[Harvester]]'
+  auth:
+    firstLogin:
+      banner: This is the first login. Log in as the default admin user with the default password, then set a new password.
+    password:
+      prefs:
+        label: Password
+        description: Change the password you log in with.
+      updated: Your password has been changed.
+      errors:
+        minLength: The password must be at least {min} characters long
+        sameAsCurrent: The new password must be different from the current password
+        failedToUpdate: Failed to change the password. Check that the current password is correct.
   modal:
     backup:
       success: 'Backup { backUpName } has been initiated.'

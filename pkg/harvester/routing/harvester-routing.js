@@ -21,6 +21,9 @@ import ForkliftVmMigrationWizard from '../pages/c/_cluster/vm-migration/vm-migra
 import ForkliftProviderWizard from '../pages/c/_cluster/vm-migration/provider-wizard.vue';
 import HarvesterLogin from '../pages/auth/login/Login.vue';
 import HarvesterLogout from '../pages/auth/logout/Logout.vue';
+import HarvesterSetup from '../pages/auth/setup/Setup.vue';
+import HarvesterPrefs from '../pages/prefs/Prefs.vue';
+import HarvesterChangePassword from '../pages/prefs/ChangePassword.vue';
 
 const isSingleVirtualCluster = process.env.rancherEnv === PRODUCT_NAME;
 
@@ -123,7 +126,7 @@ const routes = [
 ];
 
 if (isSingleVirtualCluster) {
-  // Standalone has no Rancher auth providers, so take over the shell's login and logout pages.
+  // Standalone has no Rancher auth providers, so take over the shell's login, logout, setup and preferences pages.
   // Re-using the `auth-login` / `auth-logout` names replaces the shell routes, which every 401,
   // logout and session timeout redirects to.
   routes.push({
@@ -140,6 +143,29 @@ if (isSingleVirtualCluster) {
       component: HarvesterLogout,
     },
     parent: 'unauthenticated'
+  }, {
+    // First login: the default admin sets its password
+    route: {
+      name:      'auth-setup',
+      path:      '/auth/setup',
+      component: HarvesterSetup,
+    },
+    parent: 'unauthenticated'
+  }, {
+    // The shell preferences, plus changing the local user's password
+    route: {
+      name:      'prefs',
+      path:      '/prefs',
+      component: HarvesterPrefs,
+    },
+    parent: 'plain'
+  }, {
+    route: {
+      name:      'prefs-password',
+      path:      '/prefs/password',
+      component: HarvesterChangePassword,
+    },
+    parent: 'plain'
   });
 }
 
