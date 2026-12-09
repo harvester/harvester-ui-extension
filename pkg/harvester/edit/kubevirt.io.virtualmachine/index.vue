@@ -23,7 +23,10 @@ import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations
 import { INTERNAL_STORAGE_CLASS } from '../../config/types';
 import { BEFORE_SAVE_HOOKS, AFTER_SAVE_HOOKS } from '@shell/mixins/child-hook';
 import CreateEditView from '@shell/mixins/create-edit-view';
-import { parseVolumeClaimTemplates } from '@pkg/utils/vm';
+import {
+  parseVolumeClaimTemplates, isNADOnlyChange, canLiveSwapNAD, isVMSpecChanged, keepAbsentNICs, keepRemovedNICsAsAbsent, withoutAbsentNICs,
+  nodeMatchesVMScheduling, withoutSchedulingFields, migrationTargetCPURules, nodeMatchesCPURules, migrationTargetNodeSelector
+} from '@pkg/utils/vm';
 import VM_MIXIN from '../../mixins/harvester-vm';
 import { HCI } from '../../types';
 import RestartVMDialog from '../../dialog/RestartVMDialog';
@@ -41,7 +44,10 @@ import Reserved from './VirtualMachineReserved';
 import Filesystem from './VirtualMachineFilesystem';
 import { Banner } from '@components/Banner';
 import MessageLink from '@shell/components/MessageLink';
-import { STORAGE_CLASS } from '@shell/config/types';
+import { NETWORK_ATTACHMENT, NODE, POD, STORAGE_CLASS } from '@shell/config/types';
+
+const LAUNCHER_CREATED_BY_LABEL = 'kubevirt.io/created-by';
+const KUBEVIRT_ID = 'harvester-system/kubevirt';
 
 export default {
   name: 'HarvesterEditVM',
@@ -94,6 +100,12 @@ export default {
   async fetch() {
     await VM_MIXIN.fetch.call(this);
     this.storageClassesLoaded = true;
+
+    // The running virt-launcher pod and the KubeVirt configuration tell which rules KubeVirt adds
+    // to the migration target pod
+    if (this.isEdit && this.value.isRunning) {
+      await Promise.all([this._loadLauncherPods(), this._loadClusterWideNodeSelectors()]);
+    }
   },
 
   data() {
@@ -109,21 +121,41 @@ export default {
 
     return {
       cloneVM,
-      count:                2,
-      templateId:           '',
-      templateVersionId:    '',
-      namePrefix:           '',
-      isSingle:             true,
-      isOpen:               false,
+      count:                    2,
+      templateId:               '',
+      templateVersionId:        '',
+      namePrefix:               '',
+      isSingle:                 true,
+      isOpen:                   false,
       hostname,
       isRestartImmediately,
       customizeDisplayName,
-      storageClassesLoaded: false,
+      storageClassesLoaded:     false,
+      launcherPods:             [],
+      clusterWideNodeSelectors: {},
     };
   },
 
   computed: {
     ...mapGetters({ t: 'i18n/t' }),
+
+    // On a running VM, tells what happens on save when the node it runs on no longer matches the
+    // node selector and required node affinity in the form
+    liveNodeSchedulingNotice() {
+      if (!this.isEdit || !this.value.isRunning || !this.value.liveNodeSchedulingFeatureEnabled) return null;
+
+      const current = this.$store.getters['harvester/byId'](NODE, this.value.nodeName);
+
+      if (!current || nodeMatchesVMScheduling(current, this.spec)) return null;
+
+      const canMigrate = !!this.value.isVMILiveMigratable && this._migrationTargets(this.spec).length > 0;
+      const node = current.nameDisplay || current.id;
+
+      return {
+        color: canMigrate ? 'info' : 'warning',
+        label: this.t(`harvester.virtualMachine.liveNodeScheduling.${ canMigrate ? 'migrate' : 'noTarget' }`, { node }),
+      };
+    },
 
     hasVMStateStorageClass() {
       const storageClasses = this.$store.getters[`${ this.inStore }/all`](STORAGE_CLASS) || [];
@@ -546,6 +578,7 @@ export default {
     async _save(value, buttonCb) {
       try {
         await this.applyHooks(BEFORE_SAVE_HOOKS);
+        await this._keepRemovedNICsForLiveUnplug(value);
         await value.save();
         await this.applyHooks(AFTER_SAVE_HOOKS);
       } catch (e) {
@@ -588,15 +621,177 @@ export default {
       return true;
     },
 
-    _shouldPromptRestart(oldVM, newVM) {
-      const specChanged = !isEqual(oldVM?.spec, newVM?.spec);
+    /**
+     * On a running VM that supports NIC hot-unplug, save the NICs removed in the form as
+     * `state: absent`, so KubeVirt unplugs them with a live migration. Only done when nothing else
+     * in the change needs a restart; otherwise the NICs are removed and the restart dialog is shown.
+     */
+    async _keepRemovedNICsForLiveUnplug(value) {
+      if (this.mode !== 'edit') return;
 
+      // NICs that are still being unplugged are hidden in the form: keep them whatever else changes
+      const stillAbsent = keepAbsentNICs(this.cloneVM, value);
+
+      if (stillAbsent) {
+        value.spec.template.spec.domain.devices.interfaces = stillAbsent.interfaces;
+        value.spec.template.spec.networks = stillAbsent.networks;
+      }
+
+      if (!value.isRunning || !value.canLiveUnplugNicOnEdit) return;
+
+      const kept = keepRemovedNICsAsAbsent(this.cloneVM, value);
+
+      if (!kept) return;
+
+      const candidate = clone({ metadata: value.metadata, spec: value.spec });
+
+      candidate.spec.template.spec.domain.devices.interfaces = kept.interfaces;
+      candidate.spec.template.spec.networks = kept.networks;
+
+      if (this._shouldPromptRestart(this.cloneVM, candidate)) return;
+
+      // The unplug needs a live migration: a VM that cannot move to another node (for example,
+      // one pinned to a single node) would stay in Migrating, so it gets the restart instead
+      if (!(await this._hasMigrationTarget(value))) return;
+
+      value.spec.template.spec.domain.devices.interfaces = kept.interfaces;
+      value.spec.template.spec.networks = kept.networks;
+    },
+
+    /**
+     * Nodes the running VM can be live-migrated to with the given spec: other nodes that can take
+     * VMs (not cordoned, not in maintenance) and match the node selector and required node affinity
+     * of the spec, which the migration target pod gets, as well as the CPU rules that KubeVirt adds
+     * to that pod. The backend's findMigratableNodes is not used because it filters with the rules
+     * of the running pod (harvester/harvester#12537).
+     * @param {Object} spec - VM spec to check
+     */
+    _migrationTargets(spec) {
+      const current = this.value.nodeName;
+      const cpuRules = migrationTargetCPURules(
+        this.value.vmi || { spec: this.value.spec?.template?.spec },
+        this._launcherPod(),
+        this.$store.getters['harvester/byId'](NODE, current)
+      );
+
+      const nodeSelector = migrationTargetNodeSelector(spec, {
+        vmi:                      this.value.vmi,
+        launcherPod:              this._launcherPod(),
+        clusterWideNodeSelectors: this.clusterWideNodeSelectors,
+      });
+      const targetSpec = { ...spec, template: { ...spec?.template, spec: { ...spec?.template?.spec, nodeSelector } } };
+
+      return this.$store.getters['harvester/all'](NODE).filter((N) => N.id !== current && N.isMigratable && nodeMatchesVMScheduling(N, targetSpec) && nodeMatchesCPURules(N, cpuRules));
+    },
+
+    // The running virt-launcher pod of the VM, on the node the VMI runs on
+    _launcherPod() {
+      const vmi = this.value.vmi;
+      const uid = vmi?.metadata?.uid;
+
+      if (!uid) return undefined;
+
+      return (this.launcherPods || []).find((P) => P.metadata?.labels?.[LAUNCHER_CREATED_BY_LABEL] === uid &&
+        P.spec?.nodeName === vmi.status?.nodeName &&
+        P.status?.phase === 'Running'
+      );
+    },
+
+    // Loads only the virt-launcher pods of the VMI, from its namespace
+    async _loadLauncherPods() {
+      const uid = this.value.vmi?.metadata?.uid;
+
+      if (!uid || !this.$store.getters['harvester/schemaFor'](POD)) return;
+
+      try {
+        const pods = await this.$store.dispatch('harvester/findMatching', {
+          type:      POD,
+          selector:  `${ LAUNCHER_CREATED_BY_LABEL }=${ uid }`,
+          namespace: this.value.metadata?.namespace,
+        });
+
+        this.launcherPods = (pods || []).filter((P) => P.metadata?.labels?.[LAUNCHER_CREATED_BY_LABEL] === uid);
+      } catch (e) {
+        this.launcherPods = [];
+      }
+    },
+
+    // The cluster-wide node selectors of the KubeVirt configuration, none when they cannot be read
+    async _loadClusterWideNodeSelectors() {
+      this.clusterWideNodeSelectors = {};
+
+      if (!this.$store.getters['harvester/schemaFor'](HCI.KUBEVIRT)) return;
+
+      try {
+        const kubevirt = await this.$store.dispatch('harvester/find', { type: HCI.KUBEVIRT, id: KUBEVIRT_ID });
+
+        this.clusterWideNodeSelectors = kubevirt?.spec?.configuration?.developerConfiguration?.nodeSelectors || {};
+      } catch (e) {}
+    },
+
+    async _hasMigrationTarget(value) {
+      if (!value.hasAction?.('migrate')) return false;
+
+      try {
+        await this.$store.dispatch('harvester/findAll', { type: NODE });
+      } catch (e) {
+        return false;
+      }
+
+      return this._migrationTargets(value.spec).length > 0;
+    },
+
+    /**
+     * Whether a change to the scheduling fields (node selector, affinity, tolerations) of a running
+     * VM can be applied without a restart. KubeVirt syncs them to the VMI; when the node the VM
+     * runs on no longer matches, Harvester live-migrates the VM to a matching node, which needs a
+     * live-migratable VMI (the condition the Harvester controller checks) and such a node.
+     * @param {Object} vmAfter - VM to save
+     */
+    _canLiveUpdateScheduling(vmAfter) {
+      if (!this.value.liveNodeSchedulingFeatureEnabled) return false;
+
+      const current = this.$store.getters['harvester/byId'](NODE, this.value.nodeName);
+
+      if (current && nodeMatchesVMScheduling(current, vmAfter.spec)) return true;
+
+      return !!this.value.isVMILiveMigratable && this._migrationTargets(vmAfter.spec).length > 0;
+    },
+
+    _shouldPromptRestart(vmBefore, vmAfter) {
       // check if the disk defined in annotations has changed, ignoring storage size
-      const oldDisks = parseVolumeClaimTemplates(oldVM);
-      const newDisks = parseVolumeClaimTemplates(newVM);
-      const diskChanged = !this._compareDisksIgnoreStorage(oldDisks, newDisks);
+      const oldDisks = parseVolumeClaimTemplates(vmBefore);
+      const newDisks = parseVolumeClaimTemplates(vmAfter);
 
-      return specChanged || diskChanged;
+      if (!this._compareDisksIgnoreStorage(oldDisks, newDisks)) return true;
+
+      // NICs saved as absent are hot-unplugged with a live migration, so they don't need a restart
+      let { oldVM, newVM } = withoutAbsentNICs(vmBefore, vmAfter);
+
+      // scheduling changes are applied live (and the VM migrated if needed) when possible
+      const withoutScheduling = withoutSchedulingFields(oldVM, newVM);
+
+      if (withoutScheduling.schedulingChanged && this._canLiveUpdateScheduling(vmAfter)) {
+        ({ oldVM, newVM } = withoutScheduling);
+      }
+
+      if (!isVMSpecChanged(oldVM, newVM)) return false;
+
+      // A running VM that can be live-migrated picks up NAD-only changes via KubeVirt LiveUpdateNADRef
+      if (!this._isLiveNetworkChange(oldVM, newVM)) return true;
+
+      // The NAD swap is applied with a live migration, so a node must match the complete new spec
+      // (for example, not a new node affinity that pins the VM to the node it runs on)
+      return this._migrationTargets(vmAfter.spec).length === 0;
+    },
+
+    _isLiveNetworkChange(oldVM, newVM) {
+      if (!this.value.canLiveUpdateNADRef) return false;
+
+      const nads = this.$store.getters['harvester/all'](NETWORK_ATTACHMENT);
+      const namespace = this.value.metadata?.namespace;
+
+      return isNADOnlyChange(oldVM, newVM, (oldNAD, newNAD) => canLiveSwapNAD(nads, oldNAD, newNAD, namespace));
     },
 
     restartVM() {
@@ -971,6 +1166,9 @@ export default {
           v-model:network-boot-first="networkBootFirst"
           :mode="mode"
           :is-single="isSingle"
+          :vm="value"
+          :namespace="value.metadata.namespace"
+          :can-live-update-n-a-d-ref="value.canLiveUpdateNADRef"
         />
       </Tab>
 
@@ -980,6 +1178,12 @@ export default {
         :weight="-3"
       >
         <template #default>
+          <Banner
+            v-if="liveNodeSchedulingNotice"
+            :color="liveNodeSchedulingNotice.color"
+            :label="liveNodeSchedulingNotice.label"
+            data-testid="banner-live-node-scheduling"
+          />
           <NodeScheduling
             :mode="mode"
             :value="spec.template.spec"

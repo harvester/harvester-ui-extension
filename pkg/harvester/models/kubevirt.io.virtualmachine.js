@@ -1392,6 +1392,34 @@ export default class VirtVm extends HarvesterResource {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('hotplugNic');
   }
 
+  get liveUpdateNADRefFeatureEnabled() {
+    return this.$rootGetters['harvester-common/getFeatureEnabled']('liveUpdateNADRef');
+  }
+
+  // A running VM that can be live-migrated picks up a NAD change via KubeVirt LiveUpdateNADRef
+  get canLiveUpdateNADRef() {
+    return this.liveUpdateNADRefFeatureEnabled && !!this.actions?.migrate;
+  }
+
+  // A running VM that supports hot-unplugging NICs (the backend only offers removeNic then)
+  // removes the NICs deleted in the edit page with a live migration instead of a restart
+  get canLiveUnplugNicOnEdit() {
+    return this.$rootGetters['harvester-common/getFeatureEnabled']('liveUnplugNicOnEdit') && !!this.actions?.removeNic;
+  }
+
+  // KubeVirt applies node selector, affinity and toleration changes to a running VM without a
+  // restart, and Harvester live-migrates the VM when its node no longer matches
+  // KubeVirt's LiveMigratable condition of the running VMI. Unlike the migrate action, it is also
+  // true for VMs pinned to a node with a hostname node selector, which Harvester can still move
+  // to the node they are pinned to
+  get isVMILiveMigratable() {
+    return (this.vmi?.status?.conditions || []).some((C) => C.type === 'LiveMigratable' && C.status === 'True');
+  }
+
+  get liveNodeSchedulingFeatureEnabled() {
+    return this.$rootGetters['harvester-common/getFeatureEnabled']('liveNodeScheduling');
+  }
+
   get hotplugCdRomEnabled() {
     return this.$rootGetters['harvester-common/getFeatureEnabled']('hotplugCdRom');
   }

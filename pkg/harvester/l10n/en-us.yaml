@@ -745,6 +745,9 @@ harvester:
       label: CPU Model
       fetchError: 'Failed to load CPU model configuration: {error}'
       optionLabel: "{modelName} ({count} {count, plural, one {node} other {nodes}})"
+    liveNodeScheduling:
+      migrate: "The virtual machine runs on {node}, which does not match these rules. When you save, it is live-migrated to a matching node without a restart."
+      noTarget: "The virtual machine runs on {node}, which does not match these rules, and it cannot be live-migrated to a matching node now. When you save, you are asked to restart it."
     hotplug:
       title: Enable CPU and memory hotplug
       tooltip: The default maximum CPU and maximum memory are {hotPlugTimes} times based on CPU and memory.
@@ -927,6 +930,8 @@ harvester:
       title: Network
       addNetwork: Add Network
       addPort:  Add Port
+      liveUpdateNADRef: The virtual machine is live-migrated to apply the network change without a restart. The MAC address is kept. If the new network uses a different subnet, the guest must request a new DHCP lease (for example, by bringing the interface down and up); renewing the existing lease is not enough.
+      liveUnplugNic: "When you save, the virtual machine is live-migrated to remove {names} without a restart. If the virtual machine cannot move to another node (for example, because it is pinned to its current node), or another change in this edit requires a restart, you are asked to restart it instead."
       networkBoot:
         label: Enable network boot (PXE)
         tip: Adds this interface to the VM boot order so the guest firmware can boot from the network. Requires a DHCP/TFTP (PXE) server reachable on the selected network; the management network does not provide one.
