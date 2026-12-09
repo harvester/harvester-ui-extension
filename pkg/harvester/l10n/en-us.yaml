@@ -1365,8 +1365,8 @@ harvester:
       tip: The interval for the backup target to sync data to [[Harvester]] cluster. Set to 0 to disable refresh mechanism.
     backupTargetTip: The endpoint used to access the backupstore. NFS and S3 are supported.
     thirdPartyBackup:
-      label: Enable Restic and Kopia Backups
-      tooltip: Allows Restic and Kopia virtual machine backups to this S3 target. Native backups and snapshots are not affected.
+      label: Enable third-party volume backup and restore
+      tooltip: Allows third-party volume backups and restores on this S3 target. Restic and Kopia are the available backup engines. Native backups and snapshots are not affected.
       password:
         label: Repository Password
         tip: Restic and Kopia encrypt their backups with this password. Enter it every time you save this setting. It can't be changed for an existing repository, so keep a copy.
@@ -1429,6 +1429,9 @@ harvester:
         starting: Restore initiating
         progress: Restore in progress
         complete: Restore completed
+    banner:
+      restoring: Restoring the virtual machine
+      failed: 'failed: { message }'
 
   subnet:
     cidrBlock:
