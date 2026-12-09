@@ -92,6 +92,9 @@ const FEATURE_FLAGS = {
     'kubeovnBgp',
     'thirdPartyVMBackup',
   ],
+  'v1.11.0': [
+    'longhornV2RdmaTransport',
+  ],
 };
 
 const generateFeatureFlags = () => {
