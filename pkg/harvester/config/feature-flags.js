@@ -91,6 +91,10 @@ const FEATURE_FLAGS = {
     'vmListPagination',
     'kubeovnBgp',
     'thirdPartyVMBackup',
+    'liveUpdateNADRef',
+  ],
+  'v1.11.0': [
+    'liveUnplugNicOnEdit',
   ],
 };
 
