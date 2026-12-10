@@ -35,6 +35,21 @@ jobs:
       - name: Setup env
         uses: ./.github/actions/setup
 
+      # Cypress 15.19.0 aborts on Chrome 158 when it opens the second spec ("* is not a valid URL"), as
+      # rancher/dashboard found. Remove this once @rancher/cypress brings Cypress 15.21.2+ or 16.3.0+
+      - name: Install Chrome 157
+        shell: bash
+        env:
+          CHROME_VERSION: 157.0.8103.78-1
+          CHROME_SHA256: 4d740636b5c96f687798602c5aad6a5a270f44dd02e48db0638ae77aa4867b1b
+        run: |
+          deb="google-chrome-stable_${CHROME_VERSION}_amd64.deb"
+          wget -q -O "/tmp/$deb" "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/$deb"
+          echo "$CHROME_SHA256  /tmp/$deb" | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y --allow-downgrades "/tmp/$deb"
+          google-chrome --version
+
       - name: Start the dev server with the recording
         shell: bash
         run: |
