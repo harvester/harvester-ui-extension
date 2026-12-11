@@ -15,6 +15,7 @@ import { BACKUP_TYPE } from '../config/types';
 import { HCI } from '../types';
 import HarvesterResource from './harvester';
 import { getVmCPUMemoryValues } from '../utils/cpuMemory';
+import { restoreErrorMessage } from '../utils/backup';
 import { sharedComputed } from '../utils/shared-computed';
 import { getBackupTarget, isBackupTargetSettingUnavailable } from '../utils/setting';
 
@@ -963,13 +964,26 @@ export default class VirtVm extends HarvesterResource {
     return get(this, 'spec.volumeClaimTemplates') === null ? [] : this.spec.volumeClaimTemplates;
   }
 
+  get restoreOfThisVM() {
+    const restores = this.$getters['all'](HCI.RESTORE) || [];
+    const mine = restores.filter((r) => {
+      return r.metadata?.namespace === this.metadata?.namespace &&
+        r.spec?.target?.name === this.metadata?.name &&
+        !r.spec?.newVM &&
+        !r.isComplete &&
+        !restoreErrorMessage(r);
+    });
+
+    return mine.sort((a, b) => (b.metadata?.creationTimestamp || '').localeCompare(a.metadata?.creationTimestamp || ''))[0];
+  }
+
   get restoreResource() {
     const id = `${ this.metadata.namespace }/${ get(
       this,
       `metadata.annotations."${ HCI_ANNOTATIONS.RESTORE_NAME }"`
     ) }`;
 
-    const res = this.$getters['byId'](HCI.RESTORE, id);
+    const res = this.$getters['byId'](HCI.RESTORE, id) || this.restoreOfThisVM;
 
     if (res) {
       const backupId = `${ res.spec?.virtualMachineBackupNamespace }/${ res.spec?.virtualMachineBackupName }`;
@@ -993,6 +1007,7 @@ export default class VirtVm extends HarvesterResource {
       return {
         type:       'restore',
         percentage: status?.progress || 0,
+        complete:   !!status?.complete,
         details:    { volumes: status?.restores || [] }
       };
     }

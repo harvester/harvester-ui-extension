@@ -41,3 +41,35 @@ export function getFsFreezeDeadlineOptions(t) {
     }
   ];
 }
+
+export function restoreErrorMessage(restore) {
+  const conditions = restore?.status?.conditions || [];
+  const error = conditions.find((c) => c.type === 'Progressing' && c.status === 'False' && c.reason === 'Error');
+
+  return error?.message || '';
+}
+
+export function restorePhase(restore) {
+  const conditions = restore?.status?.conditions || [];
+  const progressing = conditions.find((c) => c.type === 'Progressing' && c.status === 'True');
+
+  return progressing?.message || '';
+}
+
+export function pendingNewVmRestores(restores = []) {
+  return restores
+    .filter((r) => r.spec?.newVM && !r.status?.complete)
+    .map((r) => ({
+      id:        `${ r.metadata?.namespace }/${ r.metadata?.name }`,
+      namespace: r.metadata?.namespace,
+      name:      r.spec?.target?.name,
+      error:     restoreErrorMessage(r),
+      phase:     restorePhase(r),
+      progress:  {
+        type:       'restore',
+        percentage: r.status?.progress || 0,
+        complete:   false,
+        details:    { volumes: r.status?.restores || [] }
+      }
+    }));
+}
