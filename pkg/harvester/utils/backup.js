@@ -58,7 +58,7 @@ export function restorePhase(restore) {
 
 export function pendingNewVmRestores(restores = []) {
   return restores
-    .filter((r) => r.spec?.newVM && !r.status?.complete && !r.status?.targetUID)
+    .filter((r) => r.spec?.newVM && !r.status?.complete)
     .map((r) => ({
       id:        `${ r.metadata?.namespace }/${ r.metadata?.name }`,
       namespace: r.metadata?.namespace,

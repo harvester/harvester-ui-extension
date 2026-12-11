@@ -242,12 +242,13 @@ export default {
       // One failed request shouldn't stop the others, the rows show what could be loaded
       const loaded = (results) => results.map((result) => (result.status === 'fulfilled' ? result.value : []));
 
-      const [pvcs, restores, vmis] = loaded(await Promise.allSettled([
+      const [pvcs, allRestores, vmis] = loaded(await Promise.allSettled([
         this.findPageByField(PVC, 'metadata.name', claimNames, force),
-        this.findPageByField(HCI.RESTORE, this.printerColumnField(HCI.RESTORE, 'TARGET_NAME'), vmNames, force),
+        this.$store.dispatch(`${ this.inStore }/findAll`, { type: HCI.RESTORE }),
         this.findPageByField(HCI.VMI, 'metadata.name', vmNames, force),
         this.findPageByField(HCI.VMIM, this.printerColumnField(HCI.VMIM, 'VMI'), vmNames, force),
       ]));
+      const restores = allRestores.filter((restore) => vmNames.includes(restore.spec?.target?.name));
 
       await Promise.allSettled([
         this.findPageByField(PV, 'metadata.name', uniq(pvcs.map((pvc) => pvc.spec?.volumeName)), force),

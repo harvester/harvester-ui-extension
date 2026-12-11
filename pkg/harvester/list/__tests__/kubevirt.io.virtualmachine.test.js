@@ -163,8 +163,11 @@ describe('list: kubevirt.io.virtualmachine', () => {
       const $store = createStore({
         found: {
           [PVC]:         [{ spec: { volumeName: 'pv-a' } }, { spec: {} }],
-          [HCI.RESTORE]: [{ spec: { virtualMachineBackupName: 'backup-a' } }],
-          [HCI.VMI]:     [{ metadata: { name: 'a', uid: 'uid-a' } }, { metadata: { name: 'b', uid: 'uid-b' } }],
+          [HCI.RESTORE]: [
+            { spec: { target: { name: 'a' }, virtualMachineBackupName: 'backup-a' } },
+            { spec: { target: { name: 'not-on-the-page' }, virtualMachineBackupName: 'backup-other' } },
+          ],
+          [HCI.VMI]: [{ metadata: { name: 'a', uid: 'uid-a' } }, { metadata: { name: 'b', uid: 'uid-b' } }],
         }
       });
       const ctx = { $store, inStore: 'harvester' };
@@ -177,21 +180,23 @@ describe('list: kubevirt.io.virtualmachine', () => {
         page:  [vm('default', 'a', ['a-disk']), vm('other', 'a'), vm('default', 'b', ['b-disk'])],
       });
 
-      const filters = Object.fromEntries($store.dispatch.mock.calls.map(([action, { type, opt }]) => {
-        expect(action).toBe('harvester/findPage');
+      const calls = $store.dispatch.mock.calls;
+
+      expect(calls.filter(([action]) => action === 'harvester/findAll')).toStrictEqual([['harvester/findAll', { type: HCI.RESTORE }]]);
+
+      const filters = Object.fromEntries(calls.filter(([action]) => action === 'harvester/findPage').map(([, { type, opt }]) => {
         expect(opt.force).toBe(true);
 
         return [type, opt.pagination.filters[0].fields.map(({ field, value, equality }) => `${ field }${ equality }(${ value })`)];
       }));
 
       expect(filters).toStrictEqual({
-        [PVC]:         ['metadata.name IN (a-disk,b-disk)'],
-        [HCI.RESTORE]: ['metadata.fields.2 IN (a,b)'],
-        [HCI.VMI]:     ['metadata.name IN (a,b)'],
-        [POD]:         ['metadata.labels[kubevirt.io/created-by] IN (uid-a,uid-b)'],
-        [HCI.VMIM]:    ['metadata.fields.2 IN (a,b)'],
-        [PV]:          ['metadata.name IN (pv-a)'],
-        [HCI.BACKUP]:  ['metadata.name IN (backup-a)'],
+        [PVC]:        ['metadata.name IN (a-disk,b-disk)'],
+        [HCI.VMI]:    ['metadata.name IN (a,b)'],
+        [POD]:        ['metadata.labels[kubevirt.io/created-by] IN (uid-a,uid-b)'],
+        [HCI.VMIM]:   ['metadata.fields.2 IN (a,b)'],
+        [PV]:         ['metadata.name IN (pv-a)'],
+        [HCI.BACKUP]: ['metadata.name IN (backup-a)'],
       });
     });
 
