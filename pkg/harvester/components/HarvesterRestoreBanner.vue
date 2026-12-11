@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { Banner } from '@components/Banner';
 import { useI18n } from '@shell/composables/useI18n';
@@ -7,54 +7,20 @@ import { HCI } from '../types';
 import { pendingNewVmRestores } from '../utils/backup';
 import HarvesterBackupProgressBar from '../formatters/HarvesterBackupProgressBar';
 
-const REFRESH_INTERVAL = 5000;
-
 const store = useStore();
 const { t } = useI18n(store);
 
-const restores = ref([]);
 const dismissed = ref([]);
 
-let timer = null;
-let unmounted = false;
-
+const restores = computed(() => store.getters['harvester/all'](HCI.RESTORE));
 const items = computed(() => pendingNewVmRestores(restores.value).filter((item) => !store.getters['harvester/byId'](HCI.VM, `${ item.namespace }/${ item.name }`)));
 const progressing = computed(() => items.value.filter((item) => !item.error));
 const failed = computed(() => items.value.filter((item) => item.error && !dismissed.value.includes(item.id)));
 
-async function read() {
-  const schema = store.getters['harvester/schemaFor'](HCI.RESTORE);
-
-  if (!schema?.links?.collection) {
-    return null;
+onMounted(() => {
+  if (store.getters['harvester/schemaFor'](HCI.RESTORE)) {
+    store.dispatch('harvester/findAll', { type: HCI.RESTORE }).catch(() => null);
   }
-
-  const res = await store.dispatch('harvester/request', { url: schema.links.collection });
-
-  return res?.data || [];
-}
-
-async function load() {
-  const data = await read().catch(() => null);
-
-  if (unmounted) {
-    return;
-  }
-
-  if (data) {
-    restores.value = data;
-  }
-
-  if (progressing.value.length) {
-    timer = setTimeout(load, REFRESH_INTERVAL);
-  }
-}
-
-onMounted(load);
-
-onBeforeUnmount(() => {
-  unmounted = true;
-  clearTimeout(timer);
 });
 </script>
 
@@ -97,6 +63,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
+  :deep(.banner) {
+    margin: $space-s 0;
+  }
+
   .restore-item {
     display: flex;
     align-items: center;

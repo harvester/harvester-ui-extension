@@ -46,6 +46,12 @@ describe('pendingNewVmRestores', () => {
     expect(items.map((i) => i.name)).toStrictEqual(['new-running']);
   });
 
+  it('should keep a restore that already has a target until it is complete', () => {
+    const items = pendingNewVmRestores([restore('vm1', {}, { progress: 60, targetUID: 'uid-1' })]);
+
+    expect(items.map((i) => i.name)).toStrictEqual(['vm1']);
+  });
+
   it('should keep a restore at 100% until it is complete', () => {
     const [item] = pendingNewVmRestores([restore('vm1', {}, { progress: 100 })]);
 
