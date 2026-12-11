@@ -13,7 +13,7 @@ import Password from '@shell/components/form/Password';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import { Checkbox } from '@components/Form/Checkbox';
 import { Banner } from '@components/Banner';
-import { harvesterLocalLogin, isFirstLogin, LOGIN_ERRORS } from '../../../utils/auth';
+import { harvesterLocalLogin, isFirstLogin, startFirstLoginSession, LOGIN_ERRORS } from '../../../utils/auth';
 
 const store = useStore();
 const route = useRoute();
@@ -55,10 +55,11 @@ const loginMessages = computed(() => {
 
   if (errorMessage.value) {
     out.push({ message: errorMessage.value, variant: 'error' });
+  } else if (firstLogin.value) {
+    // Before "log in again": without a session, the first visit to the dashboard comes here as a timeout
+    out.push({ message: t('harvester.auth.firstLogin.banner'), variant: 'info' });
   } else if (timedOut.value) {
     out.push({ message: t('login.loginAgain'), variant: 'info' });
-  } else if (firstLogin.value) {
-    out.push({ message: t('harvester.auth.firstLogin.banner'), variant: 'info' });
   } else if (loggedOut.value) {
     out.push({ message: t('login.loggedOut'), variant: 'success' });
   }
@@ -116,6 +117,12 @@ onMounted(async() => {
   usernameInput.value?.focus();
 
   firstLogin.value = await isFirstLogin(store);
+
+  // First login: log in with the default password and go straight to setting a new one. Not after
+  // logging out, so that stays possible. If the default password doesn't work, log in here.
+  if (firstLogin.value && !(LOGGED_OUT in route.query) && await startFirstLoginSession(store)) {
+    router.replace({ name: 'auth-setup' });
+  }
 });
 </script>
 

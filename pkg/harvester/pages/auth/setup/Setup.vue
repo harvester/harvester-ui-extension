@@ -13,7 +13,7 @@ import Password from '@shell/components/form/Password';
 import { RadioGroup } from '@components/Form/Radio';
 import { Banner } from '@components/Banner';
 import {
-  isFirstLogin, isNewPasswordValid, newPasswordErrors, setPassword, PASSWORD_ERRORS
+  isFirstLogin, isNewPasswordValid, newPasswordErrors, setPassword, startFirstLoginSession, PASSWORD_ERRORS
 } from '../../../utils/auth';
 
 const store = useStore();
@@ -90,9 +90,9 @@ async function save(buttonCb) {
 }
 
 onMounted(async() => {
-  // Only for the first login. The login page comes here after logging in with the default
-  // password, without that session saving the password fails with a 401 and goes back to it
-  if (!(await isFirstLogin(store))) {
+  // Only for the first login. Setting the password needs a session: without one log in with the
+  // default password, and if that doesn't work, on the login page
+  if (!(await isFirstLogin(store)) || !(await startFirstLoginSession(store))) {
     router.replace({ name: 'auth-login' });
 
     return;

@@ -94,7 +94,7 @@ harvester:
   productLabel: '[[Harvester]]'
   auth:
     firstLogin:
-      banner: This is the first login. Log in as the default admin user with the default password, then set a new password.
+      banner: This is the first login. Log in as the admin user, then set a new password.
     password:
       prefs:
         label: Password

@@ -1,3 +1,5 @@
+import { routeRequiresAuthentication } from '@shell/utils/router';
+
 /**
  * Resolve the Harvester username from Vuex getters.
  *
@@ -188,6 +190,87 @@ export async function isFirstLogin(store) {
   } catch (e) {
     return false;
   }
+}
+
+/**
+ * Whether the browser has a valid session. The `R_SESS` cookie is HttpOnly, so ask the server:
+ * any API request needs a session, the user preferences are small.
+ *
+ * Only a 401 counts as no session, other errors don't block the caller.
+ */
+export async function hasSession(store) {
+  try {
+    await store.dispatch('management/request', {
+      url:                  SESSION_CHECK_URL,
+      method:               'get',
+      redirectUnauthorized: false,
+    }, { root: true });
+
+    return true;
+  } catch (err) {
+    return err?._status !== 401;
+  }
+}
+
+export const SESSION_CHECK_URL = '/v1/userpreferences';
+
+/**
+ * The default admin and the password it's created with (`pkg/data/setupadminuser.go` in harvester/harvester).
+ * It has to be changed on the first login.
+ */
+export const DEFAULT_ADMIN = { username: 'admin', password: 'admin' };
+
+/**
+ * First login: make sure there's a session to set the password with, like the Rancher dashboard
+ * does for Harvester (`tryInitialSetup`). Keeps an existing session, otherwise logs in as the
+ * default admin with the default password.
+ *
+ * Returns false when there's no session and the default password doesn't work.
+ */
+export async function startFirstLoginSession(store) {
+  if (await hasSession(store)) {
+    return true;
+  }
+
+  try {
+    await harvesterLocalLogin(store, DEFAULT_ADMIN);
+
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Standalone only: while the default admin has to set its password, send every page that
+ * needs a login straight to the setup page, wherever the user lands (e.g. a bookmark, with or
+ * without a session). Without a session it logs in with the default password first, and goes
+ * to the login page if that doesn't work.
+ *
+ * Checked once per page load: setting the password reloads the page.
+ */
+export function redirectFirstLogin(store, router = store.$router) {
+  let destination;
+
+  const firstLoginDestination = async() => {
+    if (!(await isFirstLogin(store))) {
+      return true;
+    }
+
+    return (await startFirstLoginSession(store)) ? { name: 'auth-setup' } : { name: 'auth-login' };
+  };
+
+  router?.beforeEach((to) => {
+    if (!routeRequiresAuthentication(to)) {
+      return true;
+    }
+
+    if (destination === undefined) {
+      destination = firstLoginDestination();
+    }
+
+    return destination;
+  });
 }
 
 /**

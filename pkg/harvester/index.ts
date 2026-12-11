@@ -7,7 +7,9 @@ import harvesterStore from './store/harvester-store';
 import customValidators from './validators';
 import { PRODUCT_NAME } from './config/harvester';
 import { HCI } from './types';
-import { answerAuthProvidersLocally, initStandaloneSession, routeLogoutToHarvester } from './utils/auth';
+import {
+  answerAuthProvidersLocally, initStandaloneSession, redirectFirstLogin, routeLogoutToHarvester
+} from './utils/auth';
 import {
   hostResolvesL10nGlobals, resolveL10nGlobals, standaloneProductName, PRODUCT_NAME_GLOBAL
 } from './utils/l10n-globals';
@@ -44,11 +46,13 @@ export default function (plugin: IPlugin) {
     harvesterStore.init(store, ctx);
 
     // Runs before the first navigation: the shell's auth guard skips its Rancher-only user lookups,
-    // logout goes to the Harvester endpoint, and the auth provider list is answered locally
+    // logout goes to the Harvester endpoint, the auth provider list is answered locally, and the
+    // first login goes to the setup page
     if (isSingleVirtualCluster) {
       initStandaloneSession(store);
       routeLogoutToHarvester(store);
       answerAuthProvidersLocally(store);
+      redirectFirstLogin(store);
     }
   });
   plugin.validators = customValidators;

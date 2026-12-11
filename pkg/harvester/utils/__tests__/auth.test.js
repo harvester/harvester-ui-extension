@@ -1,6 +1,7 @@
 import {
-  answerAuthProvidersLocally, harvesterLocalLogin, initStandaloneSession, isFirstLogin, isNewPasswordValid,
-  newPasswordErrors, routeLogoutToHarvester, setPassword, updatePassword,
+  answerAuthProvidersLocally, harvesterLocalLogin, hasSession, initStandaloneSession, isFirstLogin, isNewPasswordValid,
+  newPasswordErrors, redirectFirstLogin, routeLogoutToHarvester, setPassword, startFirstLoginSession, updatePassword,
+  DEFAULT_ADMIN, SESSION_CHECK_URL,
   FIRST_LOGIN_URL, LOCAL_AUTH_PROVIDER, LOGIN_ERRORS, LOGIN_URL, LOGOUT_URL, PASSWORD_ERRORS, PASSWORD_MIN_LENGTH,
   SET_PASSWORD_URL, STANDALONE_PRINCIPAL_ID, UPDATE_PASSWORD_URL
 } from '../auth';
@@ -196,5 +197,129 @@ describe('newPasswordErrors', () => {
     expect(newPasswordErrors({
       password: long, confirm: long, current: long
     }).map((e) => e.key)).toStrictEqual(['harvester.auth.password.errors.sameAsCurrent']);
+  });
+});
+
+describe('hasSession', () => {
+  it('is true when an API request succeeds', async() => {
+    const store = { dispatch: jest.fn().mockResolvedValue({ _status: 200 }) };
+
+    await expect(hasSession(store)).resolves.toBe(true);
+    expect(store.dispatch).toHaveBeenCalledWith('management/request', {
+      url: SESSION_CHECK_URL, method: 'get', redirectUnauthorized: false
+    }, { root: true });
+  });
+
+  it.each([
+    [401, false],
+    [500, true],
+  ])('is %s -> %s', async(status, expected) => {
+    const store = { dispatch: jest.fn().mockRejectedValue({ _status: status }) };
+
+    await expect(hasSession(store)).resolves.toBe(expected);
+  });
+});
+
+/**
+ * A store whose requests are answered by URL: a status per endpoint, 200 resolves, others reject.
+ */
+const fakeServer = (statuses) => ({
+  dispatch: jest.fn((action, { url }) => {
+    const status = statuses[url] ?? 404;
+
+    return status === 200 ? Promise.resolve({ _status: 200 }) : Promise.reject({ _status: status }); // eslint-disable-line prefer-promise-reject-errors
+  }),
+});
+
+const requestedUrls = (store) => store.dispatch.mock.calls.map(([, opt]) => `${ opt.method } ${ opt.url }`);
+
+describe('startFirstLoginSession', () => {
+  it('keeps an existing session', async() => {
+    const store = fakeServer({ [SESSION_CHECK_URL]: 200 });
+
+    await expect(startFirstLoginSession(store)).resolves.toBe(true);
+    expect(requestedUrls(store)).toStrictEqual([`get ${ SESSION_CHECK_URL }`]);
+  });
+
+  it('logs in as the default admin with the default password without a session', async() => {
+    const store = fakeServer({ [SESSION_CHECK_URL]: 401, [LOGIN_URL]: 200 });
+
+    await expect(startFirstLoginSession(store)).resolves.toBe(true);
+    expect(store.dispatch).toHaveBeenLastCalledWith('management/request', expect.objectContaining({ url: LOGIN_URL, data: expect.objectContaining({ username: DEFAULT_ADMIN.username, password: DEFAULT_ADMIN.password }) }), { root: true });
+  });
+
+  it('is false when the default password does not work', async() => {
+    const store = fakeServer({ [SESSION_CHECK_URL]: 401, [LOGIN_URL]: 401 });
+
+    await expect(startFirstLoginSession(store)).resolves.toBe(false);
+  });
+});
+
+describe('redirectFirstLogin', () => {
+  const authedRoute = { matched: [{ meta: { requiresAuthentication: true } }] };
+  const authRoute = { matched: [{ meta: {} }] };
+
+  const setup = (statuses) => {
+    let guard;
+    const store = {
+      ...fakeServer(statuses),
+      $router: {
+        beforeEach: (f) => {
+          guard = f;
+        }
+      },
+    };
+
+    redirectFirstLogin(store);
+
+    return { guard: (to) => guard(to), store };
+  };
+
+  it('sends pages that need a login straight to the setup page, with an existing session', async() => {
+    const { guard, store } = setup({ [FIRST_LOGIN_URL]: 200, [SESSION_CHECK_URL]: 200 });
+
+    await expect(guard(authedRoute)).resolves.toStrictEqual({ name: 'auth-setup' });
+    expect(requestedUrls(store)).not.toContain(`post ${ LOGIN_URL }`);
+  });
+
+  it('logs in with the default password first without a session', async() => {
+    const { guard, store } = setup({
+      [FIRST_LOGIN_URL]: 200, [SESSION_CHECK_URL]: 401, [LOGIN_URL]: 200
+    });
+
+    await expect(guard(authedRoute)).resolves.toStrictEqual({ name: 'auth-setup' });
+    expect(requestedUrls(store)).toContain(`post ${ LOGIN_URL }`);
+  });
+
+  it('goes to the login page when the default password does not work', async() => {
+    const { guard } = setup({
+      [FIRST_LOGIN_URL]: 200, [SESSION_CHECK_URL]: 401, [LOGIN_URL]: 401
+    });
+
+    await expect(guard(authedRoute)).resolves.toStrictEqual({ name: 'auth-login' });
+  });
+
+  it('leaves pages alone once the password is set', async() => {
+    const { guard, store } = setup({ [FIRST_LOGIN_URL]: 422 });
+
+    await expect(guard(authedRoute)).resolves.toBe(true);
+    expect(requestedUrls(store)).toStrictEqual([`get ${ FIRST_LOGIN_URL }`]);
+  });
+
+  it('leaves the auth pages alone, without asking the server', async() => {
+    const { guard, store } = setup({ [FIRST_LOGIN_URL]: 200 });
+
+    // Answered right away, without waiting for anything
+    expect(guard(authRoute)).toBe(true);
+    expect(store.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('asks the server once per page load', async() => {
+    const { guard, store } = setup({ [FIRST_LOGIN_URL]: 422 });
+
+    await guard(authedRoute);
+    await guard(authedRoute);
+
+    expect(store.dispatch).toHaveBeenCalledTimes(1);
   });
 });
