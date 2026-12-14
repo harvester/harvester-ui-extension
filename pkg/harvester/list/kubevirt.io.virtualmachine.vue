@@ -14,7 +14,6 @@ import { HCI } from '../types';
 import { HCI as HCI_ANNOTATIONS } from '../config/labels-annotations';
 import HarvesterVmState from '../formatters/HarvesterVmState';
 import ConsoleBar from '../components/VMConsoleBar';
-import HarvesterRestoreBanner from '../components/HarvesterRestoreBanner';
 
 const ENCRYPTED_VOLUME_TOOLTIP_KEYS = {
   all:     'harvester.virtualMachine.volume.lockTooltip.all',
@@ -34,7 +33,6 @@ export default {
   components: {
     HarvesterVmState,
     ConsoleBar,
-    HarvesterRestoreBanner,
     IconMessage,
     PaginatedResourceTable
   },
@@ -296,7 +294,6 @@ export default {
 
 <template>
   <div>
-    <HarvesterRestoreBanner />
     <IconMessage
       v-if="namespaceFilterInvalid"
       :vertical="true"

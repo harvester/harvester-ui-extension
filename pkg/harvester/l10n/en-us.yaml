@@ -1429,9 +1429,10 @@ harvester:
         starting: Restore initiating
         progress: Restore in progress
         complete: Restore completed
-    banner:
-      restoring: Restoring the virtual machine
-      failed: 'failed: { message }'
+    notification:
+      title: 'Restoring virtual machine { name }'
+      doneTitle: 'Virtual machine { name } restored'
+      failedTitle: 'Restoring virtual machine { name } failed'
 
   subnet:
     cidrBlock:
