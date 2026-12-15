@@ -58,7 +58,7 @@ import {
   VM_PAGINATION_HEADERS,
 } from './table-headers';
 import { ADD_ONS } from './harvester-map';
-import { registerAddonSideNav } from '../utils/dynamic-nav';
+import { registerAddonSideNav, registerFeatureSideNav } from '../utils/dynamic-nav';
 import { setStandalonePrime } from '../utils/l10n-globals';
 import { setVendor } from '@shell/config/private-label';
 import { CONFIGURABLE_TABLES } from '@shell/store/features';
@@ -672,9 +672,15 @@ export function init($plugin, store) {
   );
 
   basicType(
-    [HCI.VPC_NAT_GATEWAY, HCI.VPC_EGRESS_GATEWAY],
+    [HCI.VPC_NAT_GATEWAY],
     GATEWAYS_GROUP
   );
+
+  registerFeatureSideNav(store, PRODUCT_NAME, {
+    feature:  'vpcEgressGateway',
+    navGroup: GATEWAYS_GROUP,
+    types:    [HCI.VPC_EGRESS_GATEWAY],
+  });
 
   basicType(
     [HCI.IPTABLES_EIP],
