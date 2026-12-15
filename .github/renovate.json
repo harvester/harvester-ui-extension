@@ -5,12 +5,15 @@
     ":semanticCommitTypeAll(deps)",
     ":semanticCommitScopeDisabled"
   ],
-  "baseBranches": [
+  "baseBranchPatterns": [
     "main",
-    "release-harvester-v1.7",
-    "release-harvester-v1.8"
+    "release-harvester-v1.8",
+    "release-harvester-v1.9",
+    "release-harvester-v1.10"
   ],
-  "automergeMajor": false,
+  "major": {
+    "automerge": false
+  },
   "semanticCommits": "enabled",
   "semanticCommitType": "deps",
   "prHourlyLimit": 12,
@@ -20,6 +23,15 @@
   "timezone": "Asia/Taipei",
   "schedule": ["after 10am on sunday"],
   "postUpdateOptions": ["yarnDedupeFewer"],
+  "dependencyDashboard": {
+    "enabled": false
+  },
+  "minimumReleaseAge": "7 days",
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "reviewers": ["houhoucoop"],
+    "minimumReleaseAge": "7 days"
+  },
   "packageRules": [
     {
       "matchUpdateTypes": ["digest"],
@@ -30,7 +42,7 @@
       "enabled": false
     },
     {
-      "matchPackagePatterns": ["vue", "vue-router", "vuex"],
+      "matchPackageNames": ["/vue/", "/vue-router/", "/vuex/"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },
@@ -43,7 +55,7 @@
       "groupName": "minor dependencies",
       "minimumReleaseAge": "7 days",
       "labels": ["minor-update"],
-      "reviewers": ["a110605", "houhoucoop"]
+      "reviewers": ["houhoucoop"]
     },
     {
       "matchUpdateTypes": ["patch"],
@@ -51,7 +63,18 @@
       "minimumReleaseAge": "7 days",
       "groupName": "patch dependencies",
       "labels": ["patch-update"],
-      "reviewers": ["a110605", "houhoucoop"]
+      "reviewers": ["houhoucoop"]
+    },
+    {
+      "matchDepTypes": ["dependencies"],
+      "groupName": null,
+      "labels": ["runtime-dependency"]
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest", "minor", "patch"],
+      "enabled": true,
+      "groupName": "github actions"
     }
   ]
 }
