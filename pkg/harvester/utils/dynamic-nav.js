@@ -1,67 +1,4 @@
 import { FAVORITE_TYPES } from '@shell/store/prefs';
-import { HCI } from '../types';
-
-const hasAccessibleSchema = (store, productName, t) => {
-  try {
-    return !!store.getters[`${ productName }/schemaFor`]?.(t);
-  } catch (e) {
-    return false;
-  }
-};
-
-function createSideNavToggle(store, productName, { navGroup, types, requireSchema = true }) {
-  // Forces the SideNav component to re-render by toggling a dummy user preference.
-  // Necessary because the menu component does not automatically detect
-  // changes to the allowed types list.
-  const kickSideNav = () => {
-    const TRIGGER = 'ui.refresh.trigger';
-
-    // Toggle the trigger a few times so an early kick (fired before the SideNav
-    // has mounted on first login) is retried once the component is listening.
-    // Use the prefs/load mutation (in-memory only)
-    [0, 600, 1500].forEach((delay) => {
-      setTimeout(() => {
-        const base = (store.getters['prefs/get'](FAVORITE_TYPES) || []).filter((t) => t !== TRIGGER);
-
-        store.commit('prefs/load', { key: FAVORITE_TYPES, value: [...base, TRIGGER] });
-        setTimeout(() => store.commit('prefs/load', { key: FAVORITE_TYPES, value: [...base] }), 300);
-      }, delay);
-    });
-  };
-
-  const showTypes = (visibleTypes) => {
-    store.commit('type-map/basicType', {
-      product: productName,
-      group:   navGroup,
-      types:   visibleTypes
-    });
-  };
-
-  const hideTypes = () => {
-    const basicTypes = store.state['type-map'].basicTypes[productName];
-
-    if (basicTypes) {
-      types.forEach((t) => delete basicTypes[t]);
-    }
-  };
-
-  // Adds or removes the resource IDs from the product visibility whitelist.
-  const setMenuVisibility = (visible) => {
-    const accessibleTypes = visible ? (requireSchema ? types.filter((t) => hasAccessibleSchema(store, productName, t)) : types) : [];
-
-    // Always clear first to remove any previously-registered types that are
-    // no longer accessible (e.g. partial permission changes like types=[A,B] where B is dropped).
-    hideTypes();
-
-    if (accessibleTypes.length > 0) {
-      showTypes(accessibleTypes);
-    }
-
-    kickSideNav();
-  };
-
-  return setMenuVisibility;
-}
 
 /**
  * Dynamically toggles SideNav entries based on the enabled status of a specific Addon.
@@ -83,9 +20,63 @@ export function registerAddonSideNav(store, productName, {
     return;
   }
 
-  const setMenuVisibility = createSideNavToggle(store, productName, {
-    navGroup, types, requireSchema
-  });
+  // Forces the SideNav component to re-render by toggling a dummy user preference.
+  // Necessary because the menu component does not automatically detect
+  // changes to the allowed types list.
+  const kickSideNav = () => {
+    const TRIGGER = 'ui.refresh.trigger';
+
+    // Toggle the trigger a few times so an early kick (fired before the SideNav
+    // has mounted on first login) is retried once the component is listening.
+    // Use the prefs/load mutation (in-memory only)
+    [0, 600, 1500].forEach((delay) => {
+      setTimeout(() => {
+        const base = (store.getters['prefs/get'](FAVORITE_TYPES) || []).filter((t) => t !== TRIGGER);
+
+        store.commit('prefs/load', { key: FAVORITE_TYPES, value: [...base, TRIGGER] });
+        setTimeout(() => store.commit('prefs/load', { key: FAVORITE_TYPES, value: [...base] }), 300);
+      }, delay);
+    });
+  };
+
+  const hasAccessibleSchema = (t) => {
+    try {
+      return !!store.getters[`${ productName }/schemaFor`]?.(t);
+    } catch (e) {
+      return false;
+    }
+  };
+
+  const showTypes = (visibleTypes) => {
+    store.commit('type-map/basicType', {
+      product: productName,
+      group:   navGroup,
+      types:   visibleTypes
+    });
+  };
+
+  const hideTypes = () => {
+    const basicTypes = store.state['type-map'].basicTypes[productName];
+
+    if (basicTypes) {
+      types.forEach((t) => delete basicTypes[t]);
+    }
+  };
+
+  // Adds or removes the resource IDs from the product visibility whitelist.
+  const setMenuVisibility = (visible) => {
+    const accessibleTypes = visible ? (requireSchema ? types.filter(hasAccessibleSchema) : types) : [];
+
+    // Always clear first to remove any previously-registered types that are
+    // no longer accessible (e.g. partial permission changes like types=[A,B] where B is dropped).
+    hideTypes();
+
+    if (accessibleTypes.length > 0) {
+      showTypes(accessibleTypes);
+    }
+
+    kickSideNav();
+  };
 
   // Start polling to check if the store is ready.
   let attempts = 0;
@@ -117,7 +108,7 @@ export function registerAddonSideNav(store, productName, {
             const addon = addons.find((a) => a.metadata.name === addonName);
             const isEnabled = addon?.spec?.enabled === true;
 
-            const schemaReady = requireSchema ? types.every((t) => hasAccessibleSchema(store, productName, t)) : true;
+            const schemaReady = requireSchema ? types.every(hasAccessibleSchema) : true;
 
             return `${ isEnabled }:${ schemaReady }`;
           },
@@ -142,24 +133,4 @@ export function registerAddonSideNav(store, productName, {
       if (attempts >= MAX_ATTEMPTS) clearInterval(waitForStore);
     }
   }, 1000);
-}
-
-export function registerFeatureSideNav(store, productName, { feature, navGroup, types }) {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  const setMenuVisibility = createSideNavToggle(store, productName, { navGroup, types });
-
-  store.watch(
-    (state, getters) => {
-      const version = getters[`${ productName }/byId`]?.(HCI.SETTING, 'server-version')?.value;
-      const enabled = !!version && getters['harvester-common/getFeatureEnabled'](feature, version);
-      const schemaReady = types.every((t) => hasAccessibleSchema(store, productName, t));
-
-      return `${ enabled }:${ schemaReady }`;
-    },
-    (key) => setMenuVisibility(key.startsWith('true')),
-    { immediate: true }
-  );
 }
