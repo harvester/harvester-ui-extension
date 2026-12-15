@@ -69,7 +69,7 @@ function createRootGetters({
 
 function createState() {
   return {
-    filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: []
+    filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: [], rejectedFilteredCounts: {}
   };
 }
 
@@ -102,7 +102,7 @@ function createContext({ responses = {}, getters = createGetters(), rootGetters 
 describe('harvester store: side navigation counts', () => {
   it('should have the state of the counts in the store', () => {
     expect((harvesterStore.specifics as any).state()).toMatchObject({
-      filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: []
+      filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: [], rejectedFilteredCounts: {}
     });
   });
 
@@ -325,6 +325,67 @@ describe('harvester store: side navigation counts', () => {
       await first;
 
       expect(state.filteredCounts).toStrictEqual({ [HCI.BACKUP]: 5 });
+    });
+
+    describe('when the API rejects a query', () => {
+      // Like a filter on a field that Steve's SQL cache doesn't index
+      const unprocessable = () => Object.assign(new Error('422'), { _status: 422 });
+
+      it('should not request that count again until the next cluster load', async() => {
+        const { context, state, request } = createContext({ responses: { [STORAGE_CLASS]: unprocessable() } });
+
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(state.filteredCounts).toStrictEqual({ [HCI.STORAGE]: null });
+
+        context.commit('resetFilteredCounts');
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(request).toHaveBeenCalledTimes(2);
+      });
+
+      it('should keep requesting the other counts', async() => {
+        const { context, state, request } = createContext({ responses: { [STORAGE_CLASS]: unprocessable(), [CONFIG_MAP]: { count: 2 } } });
+
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE, HCI.CLOUD_TEMPLATE]);
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE, HCI.CLOUD_TEMPLATE]);
+
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(state.filteredCounts).toStrictEqual({ [HCI.STORAGE]: null, [HCI.CLOUD_TEMPLATE]: 2 });
+      });
+
+      it('should request a count again after any other failure', async() => {
+        const { context, request } = createContext({ responses: { [STORAGE_CLASS]: Object.assign(new Error('500'), { _status: 500 }) } });
+
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(request).toHaveBeenCalledTimes(2);
+      });
+
+      it('should ignore a rejection of a request of the previous cluster', async() => {
+        const { context, state } = createContext();
+        let rejectFirst: any;
+
+        context.dispatch = jest.fn()
+          .mockImplementationOnce(() => new Promise((resolve, reject) => {
+            rejectFirst = reject;
+          }))
+          .mockImplementation(() => Promise.resolve({ count: 4 }));
+
+        const first = harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        context.commit('resetFilteredCounts');
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+        rejectFirst(unprocessable());
+        await first;
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(context.dispatch).toHaveBeenCalledTimes(3);
+        expect(state.filteredCounts).toStrictEqual({ [HCI.STORAGE]: 4 });
+      });
     });
   });
 
