@@ -1,0 +1,92 @@
+name: "Start Next Version"
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Released minor version tag, vX.Y.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  open-pr:
+    if: ${{ github.event_name == 'workflow_dispatch' || (startsWith(github.event.release.tag_name, 'v') && endsWith(github.event.release.tag_name, '.0')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Move main to the next version
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: ./scripts/start-next-version.sh "$TAG"
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet; then
+            echo "Nothing to change, $BASE is already on the next version."
+            exit 0
+          fi
+
+          NEXT="$(jq -r .version package.json)"
+          NEXT="${NEXT%-dev}"
+          TAG="v${TAG#v}"
+          RELEASE_BRANCH="release-harvester-${TAG%.0}"
+          PATCH="${TAG%.0}.1"
+          BRANCH="chore/update-main-to-${NEXT}-dev"
+          TITLE="chore: update main branch to ${NEXT}-dev"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Branch $BRANCH already exists, not opening another pull request."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -a -s -m "$TITLE"
+          git push origin "$BRANCH"
+
+          BODY="$(cat <<EOF
+          ### Summary
+          Move main to v${NEXT} after ${TAG} was released:
+          - \`package.json\` and \`pkg/harvester/package.json\`: \`${NEXT}-dev\`
+          - \`feature-flags.js\`: add an empty list for \`v${NEXT}\`
+
+          If ${PATCH} is planned, add its list in a separate PR and backport it to \`${RELEASE_BRANCH}\`.
+
+          ### PR Checklist
+          - Are backend engineers aware of UI changes ?
+              - [ ] Yes, the backend owner is @
+              - [x] No, frontend-only.
+
+          ### Related Issue
+          None.
+
+          ### Test Steps
+          1. Check that both \`package.json\` files say \`${NEXT}-dev\`.
+          2. Check that \`feature-flags.js\` has the new empty list and nothing else changed.
+
+          ### Test screenshot or video
+          Not needed.
+          EOF
+          )"
+
+          gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body "$BODY"
