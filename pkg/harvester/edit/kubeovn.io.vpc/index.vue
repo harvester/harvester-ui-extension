@@ -70,7 +70,7 @@ export default {
     },
 
     bfdPortErrors() {
-      return this.isView ? [] : this.validateBfdPort();
+      return this.isView || !this.egressGatewayEnabled ? [] : this.validateBfdPort();
     },
 
     validationPassed() {

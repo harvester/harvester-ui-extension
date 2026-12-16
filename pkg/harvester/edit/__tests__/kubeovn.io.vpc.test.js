@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils';
 import EditVPC from '../kubeovn.io.vpc/index.vue';
 
 const { validateBfdPort, bfdPortIPError, applyBfdPort } = EditVPC.methods;
-const { validationPassed, gatewaysNeedingBfdPort } = EditVPC.computed;
+const { validationPassed, gatewaysNeedingBfdPort, bfdPortErrors } = EditVPC.computed;
 
 const t = (key) => key;
 
@@ -76,6 +76,15 @@ describe('edit: kubeovn.io.vpc', () => {
     expect(validationPassed.call({
       value: { metadata: { name: 'commonvpc' } }, bfdPortErrors: [], ...form
     })).toBe(passed);
+  });
+
+  it.each([
+    ['the feature is on', true, ['error']],
+    ['the feature is off, the tab being hidden', false, []],
+  ])('should report the BFD port errors only while %s', (_, egressGatewayEnabled, errors) => {
+    expect(bfdPortErrors.call({
+      isView: false, egressGatewayEnabled, validateBfdPort: () => ['error']
+    })).toStrictEqual(errors);
   });
 
   it('should list the gateways that need the BFD port only while it is disabled', () => {
