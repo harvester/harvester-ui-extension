@@ -21,10 +21,9 @@ CURRENT="${CURRENT%%-*}"
 
 if [[ "$(printf '%s\n%s\n' "$CURRENT" "$NEXT_MINOR" | sort -V | tail -n 1)" == "$CURRENT" ]]; then
   echo "package.json is already at ${CURRENT}, not moving to ${NEXT_MINOR}-dev"
-  exit 0
+else
+  "$SCRIPT_DIR/bump_version.sh" "${NEXT_MINOR}-dev"
 fi
-
-"$SCRIPT_DIR/bump_version.sh" "${NEXT_MINOR}-dev"
 
 FLAGS_FILE="$ROOT_DIR/pkg/harvester/config/feature-flags.js" \
 KEY="v${NEXT_MINOR}" \

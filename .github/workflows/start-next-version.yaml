@@ -45,24 +45,27 @@ jobs:
             exit 0
           fi
 
-          NEXT="$(jq -r .version package.json)"
-          NEXT="${NEXT%-dev}"
           TAG="v${TAG#v}"
+          MINOR="${TAG#v*.}"
+          NEXT="${TAG%%.*}"
+          NEXT="${NEXT#v}.$(( ${MINOR%%.*} + 1 )).0"
           RELEASE_BRANCH="release-harvester-${TAG%.0}"
           PATCH="${TAG%.0}.1"
           BRANCH="chore/update-main-to-${NEXT}-dev"
           TITLE="chore: update main branch to ${NEXT}-dev"
 
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            echo "Branch $BRANCH already exists, not opening another pull request."
+          if [[ -n "$(gh pr list --head "$BRANCH" --state all --json number --jq '.[].number')" ]]; then
+            echo "A pull request for $BRANCH already exists, not opening another one."
             exit 0
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
-          git commit -a -s -m "$TITLE"
-          git push origin "$BRANCH"
+          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -b "$BRANCH"
+            git commit -a -s -m "$TITLE"
+            git push origin "$BRANCH"
+          fi
 
           BODY="$(cat <<EOF
           ### Summary
