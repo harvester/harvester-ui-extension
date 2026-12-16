@@ -1,3 +1,4 @@
+import { mount } from '@vue/test-utils';
 import EditVPC from '../kubeovn.io.vpc/index.vue';
 
 const { validateBfdPort, bfdPortIPError, applyBfdPort } = EditVPC.methods;
@@ -95,5 +96,36 @@ describe('edit: kubeovn.io.vpc', () => {
 
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain(errorKey);
+  });
+
+  it.each([
+    [true, ['staticRoutes', 'vpcPeerings', 'bfdPort']],
+    [false, ['staticRoutes', 'vpcPeerings']],
+  ])('should show the tabs of a VPC form with the egress gateway feature %s', (enabled, tabs) => {
+    const wrapper = mount(EditVPC, {
+      props:  {
+        value: {
+          metadata: { name: 'commonvpc' }, spec: { bfdPort: { enabled: true, ip: '10.255.255.255' } }, subnetResources: [], bfdEgressGateways: []
+        },
+        mode: 'create'
+      },
+      global: {
+        stubs: {
+          CruResource:       { template: '<div><slot /></div>' },
+          ResourceTabs:      { template: '<div><slot /></div>' },
+          Tab:               { props: ['name'], template: '<div class="tab" :data-name="name" />' },
+          NameNsDescription: true,
+          Loading:           true,
+        },
+        mocks: {
+          t:           (key) => key,
+          $route:      { name: 'harvester-c-cluster-resource-create' },
+          $fetchState: { pending: false },
+          $store:      { getters: { 'harvester-common/getFeatureEnabled': () => enabled, currentProduct: { inStore: 'harvester' } } },
+        },
+      },
+    });
+
+    expect(wrapper.findAll('.tab').map((tab) => tab.attributes('data-name'))).toStrictEqual(tabs);
   });
 });
