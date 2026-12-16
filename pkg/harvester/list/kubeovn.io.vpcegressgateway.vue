@@ -50,6 +50,7 @@ export default {
   />
   <ResourceTable
     v-else
+    v-bind="$attrs"
     :schema="schema"
     :rows="rows"
   />

@@ -65,6 +65,10 @@ export default {
   },
 
   computed: {
+    egressGatewayEnabled() {
+      return this.$store.getters['harvester-common/getFeatureEnabled']('vpcEgressGateway');
+    },
+
     bfdPortErrors() {
       return this.isView ? [] : this.validateBfdPort();
     },
@@ -222,6 +226,7 @@ export default {
         />
       </Tab>
       <Tab
+        v-if="egressGatewayEnabled"
         name="bfdPort"
         :label="t('harvester.vpc.bfdPort.label')"
         :weight="-3"
