@@ -1433,7 +1433,7 @@ harvester:
       title: 'Restoring virtual machine { name }'
       doneTitle: 'Virtual machine { name } restored'
       failedTitle: 'Restoring virtual machine { name } failed'
-      createdMessage: '{ resource } { id } has been created for virtual machine { name }.'
+      createdMessage: 'Restore { id } has been created for { name }.'
       createdHint: Track its progress in the Notification Center.
       loadFailed: Unable to load virtual machine restores
 
