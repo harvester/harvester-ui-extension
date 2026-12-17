@@ -1434,6 +1434,7 @@ harvester:
       doneTitle: 'Virtual machine { name } restored'
       failedTitle: 'Restoring virtual machine { name } failed'
       createdHint: Track its progress in the Notification Center.
+      loadFailed: Unable to load virtual machine restores
 
   subnet:
     cidrBlock:

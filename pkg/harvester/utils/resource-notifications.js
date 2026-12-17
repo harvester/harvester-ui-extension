@@ -1,7 +1,5 @@
 import { NotificationLevel } from '@shell/types/notifications';
 
-const DEFAULT_CLUSTER = 'local';
-
 export const RESOURCE_STATE = {
   RUNNING: 'running',
   DONE:    'done',
@@ -67,7 +65,7 @@ function notificationsIn(getters, definition, cluster) {
 }
 
 function clusterOf(getters) {
-  return getters['clusterId'] || DEFAULT_CLUSTER;
+  return getters['clusterId'];
 }
 
 const registered = new WeakMap();
@@ -111,8 +109,9 @@ export function registerResourceNotifications(store, definition) {
       do {
         run.again = false;
 
-        if (store.getters['harvester/haveAll']?.(definition.type)) {
-          const cluster = clusterOf(store.getters);
+        const cluster = clusterOf(store.getters);
+
+        if (cluster && store.getters['harvester/haveAll']?.(definition.type)) {
           const actions = syncResourceNotifications(
             definition,
             store.getters['harvester/all'](definition.type),
@@ -133,7 +132,9 @@ export function registerResourceNotifications(store, definition) {
     (_state, getters) => !!getters['harvester/schemaFor']?.(definition.type),
     (hasSchema) => {
       if (hasSchema) {
-        store.dispatch('harvester/findAll', { type: definition.type }).catch(() => null);
+        store.dispatch('harvester/findAll', { type: definition.type }).catch((err) => {
+          store.dispatch('growl/fromError', { title: store.getters['i18n/t'](definition.loadErrorTitle), err }, { root: true });
+        });
       }
     },
     { immediate: true }
@@ -141,8 +142,8 @@ export function registerResourceNotifications(store, definition) {
 
   store.watch(
     (_state, getters) => {
-      const loaded = !!getters['harvester/haveAll']?.(definition.type);
       const cluster = clusterOf(getters);
+      const loaded = !!cluster && !!getters['harvester/haveAll']?.(definition.type);
       const existing = notificationsIn(getters, definition, cluster);
       const withProgress = new Set(existing.filter(({ level }) => level === NotificationLevel.Task).map(({ id }) => id));
       const relevant = loaded ? getters['harvester/all'](definition.type).filter((resource) => definition.state(resource) === RESOURCE_STATE.RUNNING || withProgress.has(resourceNotificationId(definition.prefix, resource, cluster))) : [];

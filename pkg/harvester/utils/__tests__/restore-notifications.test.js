@@ -119,16 +119,17 @@ describe('syncResourceNotifications for restores', () => {
 
 describe('registerResourceNotifications for restores', () => {
   function fakeStore({
-    schema = true, haveAll = true, restores = [], notifications = []
+    schema = true, haveAll = true, restores = [], notifications = [], clusterId = 'local', findAllError
   } = {}) {
     const getters = {
+      clusterId,
       'harvester/schemaFor': () => schema,
       'harvester/haveAll':   () => haveAll,
       'harvester/all':       () => restores,
       'notifications/all':   notifications,
       'i18n/t':              t
     };
-    const dispatch = jest.fn(() => Promise.resolve());
+    const dispatch = jest.fn((action) => (action === 'harvester/findAll' && findAllError ? Promise.reject(findAllError) : Promise.resolve()));
     const store = {
       getters,
       dispatch,
@@ -199,6 +200,25 @@ describe('registerResourceNotifications for restores', () => {
     expect(dispatch).not.toHaveBeenCalledWith('notifications/remove', otherCluster.id);
   });
 
+  it('should do nothing until the cluster id is known', async() => {
+    const { store, dispatch } = fakeStore({ clusterId: null, restores: [restore('vm1', { progress: 10 })] });
+
+    registerResourceNotifications(store, restoreProgress);
+    await flush();
+
+    expect(dispatch).not.toHaveBeenCalledWith('notifications/add', expect.anything());
+  });
+
+  it('should tell the user when the restores cannot be loaded', async() => {
+    const err = new Error('nope');
+    const { store, dispatch } = fakeStore({ findAllError: err });
+
+    registerResourceNotifications(store, restoreProgress);
+    await flush();
+
+    expect(dispatch).toHaveBeenCalledWith('growl/fromError', { title: 'harvester.restore.notification.loadFailed', err }, { root: true });
+  });
+
   it('should do nothing before all the restores are loaded', async() => {
     const { store, dispatch } = fakeStore({ haveAll: false, restores: [restore('vm1', { progress: 10 })] });
 
@@ -213,6 +233,7 @@ describe('registerResourceNotifications for restores with the real notification 
   function realStore(notifications = [], have = true, addDelay = 0) {
     const growl = jest.fn();
     const store = createStore({
+      getters: { clusterId: () => 'local' },
       modules: {
         harvester: {
           namespaced: true,

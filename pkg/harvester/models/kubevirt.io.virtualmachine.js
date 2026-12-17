@@ -983,7 +983,9 @@ export default class VirtVm extends HarvesterResource {
       `metadata.annotations."${ HCI_ANNOTATIONS.RESTORE_NAME }"`
     ) }`;
 
-    const res = this.$getters['byId'](HCI.RESTORE, id) || this.restoreOfThisVM;
+    const annotated = this.$getters['byId'](HCI.RESTORE, id);
+    const annotatedIsRunning = annotated && !annotated.isComplete && !restoreErrorMessage(annotated);
+    const res = annotatedIsRunning ? annotated : (this.restoreOfThisVM || annotated);
 
     if (res) {
       const backupId = `${ res.spec?.virtualMachineBackupNamespace }/${ res.spec?.virtualMachineBackupName }`;

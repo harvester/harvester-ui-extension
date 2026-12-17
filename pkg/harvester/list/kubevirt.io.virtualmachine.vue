@@ -13,6 +13,7 @@ import { uniq } from '@shell/utils/array';
 import { HCI } from '../types';
 import { HCI as HCI_ANNOTATIONS } from '../config/labels-annotations';
 import HarvesterVmState from '../formatters/HarvesterVmState';
+import { restoreErrorMessage } from '../utils/backup';
 import ConsoleBar from '../components/VMConsoleBar';
 
 const ENCRYPTED_VOLUME_TOOLTIP_KEYS = {
@@ -108,7 +109,7 @@ export default {
       return this.rows.some((r) => {
         const restore = r.restoreResource;
 
-        return restore && !restore.fromSnapshot && !restore.isComplete;
+        return restore && !restore.fromSnapshot && !restore.isComplete && !restoreErrorMessage(restore);
       });
     },
 
@@ -240,14 +241,12 @@ export default {
       // One failed request shouldn't stop the others, the rows show what could be loaded
       const loaded = (results) => results.map((result) => (result.status === 'fulfilled' ? result.value : []));
 
-      const [pvcs, allRestores, vmis] = loaded(await Promise.allSettled([
+      const [pvcs, restores, vmis] = loaded(await Promise.allSettled([
         this.findPageByField(PVC, 'metadata.name', claimNames, force),
-        this.$store.dispatch(`${ this.inStore }/findAll`, { type: HCI.RESTORE }),
+        this.findPageByField(HCI.RESTORE, this.printerColumnField(HCI.RESTORE, 'TARGET_NAME'), vmNames, force),
         this.findPageByField(HCI.VMI, 'metadata.name', vmNames, force),
         this.findPageByField(HCI.VMIM, this.printerColumnField(HCI.VMIM, 'VMI'), vmNames, force),
       ]));
-      const vmIds = new Set(page.map((vm) => `${ vm.metadata.namespace }/${ vm.metadata.name }`));
-      const restores = allRestores.filter((restore) => vmIds.has(`${ restore.metadata?.namespace }/${ restore.spec?.target?.name }`));
 
       await Promise.allSettled([
         this.findPageByField(PV, 'metadata.name', uniq(pvcs.map((pvc) => pvc.spec?.volumeName)), force),

@@ -36,6 +36,7 @@ describe('resource notifications for another kind of resource', () => {
 
   it('should register next to the restore notifications on the same store', async() => {
     const getters = {
+      clusterId:             'local',
       'harvester/schemaFor': () => true,
       'harvester/haveAll':   () => true,
       'harvester/all':       (type) => (type === upload.type ? [item(10)] : []),

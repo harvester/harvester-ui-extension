@@ -39,11 +39,12 @@ export function restoreNotification(restore, t, cluster) {
 }
 
 export const restoreProgress = {
-  type:         HCI.RESTORE,
-  prefix:       PREFIX,
-  state:        restoreState,
-  notification: restoreNotification,
-  signature:    (restore) => [
+  type:           HCI.RESTORE,
+  prefix:         PREFIX,
+  loadErrorTitle: 'harvester.restore.notification.loadFailed',
+  state:          restoreState,
+  notification:   restoreNotification,
+  signature:      (restore) => [
     restore.spec?.target?.name,
     restore.status?.progress,
     restore.status?.complete,

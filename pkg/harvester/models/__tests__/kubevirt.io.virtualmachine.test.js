@@ -305,6 +305,53 @@ describe('class VirtVm', () => {
       lists[HCI.RESTORE][0].isComplete = true;
       expect(vm.restoreState).toBe(true);
     });
+
+    describe('when the annotation still points to an older restore', () => {
+      const restore = (name, extra = {}) => ({
+        id:       `ns1/${ name }`,
+        metadata: { namespace: 'ns1', name },
+        spec:     {
+          target: { name: 'vm1' }, virtualMachineBackupNamespace: 'ns1', virtualMachineBackupName: 'b1'
+        },
+        ...extra
+      });
+      const failed = {
+        conditions: [{
+          type: 'InProgress', status: 'False', reason: 'Error', message: 'boom'
+        }]
+      };
+      const vmWith = (restores) => createVm({
+        vm: {
+          metadata: {
+            namespace: 'ns1', name: 'vm1', annotations: { 'restore.harvesterhci.io/name': 'old' }
+          }
+        },
+        restores,
+      }).vm;
+
+      it('should follow the running restore of the VM instead of the completed one', () => {
+        const vm = vmWith([restore('old', { isComplete: true }), restore('current', { isComplete: false })]);
+
+        expect(vm.restoreResource.id).toBe('ns1/current');
+        expect(vm.restoreState).toBe(false);
+      });
+
+      it('should follow the running restore instead of a failed one', () => {
+        const vm = vmWith([
+          restore('old', { isComplete: false, status: failed }),
+          restore('current', { isComplete: false })
+        ]);
+
+        expect(vm.restoreResource.id).toBe('ns1/current');
+      });
+
+      it('should keep the annotated restore when no other restore is running', () => {
+        const vm = vmWith([restore('old', { isComplete: true })]);
+
+        expect(vm.restoreResource.id).toBe('ns1/old');
+        expect(vm.restoreState).toBe(true);
+      });
+    });
   });
 
   describe('restoreProgress', () => {
