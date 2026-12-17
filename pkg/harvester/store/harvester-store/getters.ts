@@ -67,7 +67,7 @@ export const SERVER_FILTERED_COUNTS: Record<string, Record<string, string>> = {
 /**
  * The queries of SERVER_FILTERED_COUNTS that differ when Harvester's API is
  * served from Steve's SQL cache (see `isServedFromSQLCache`). The cache only
- * filters on indexed fields, such as the name, the labels and the list columns
+ * filters on indexed fields, such as the id, the labels and the list columns
  * (`metadata.fields[N]`), and answers anything else with HTTP 422. `=` is an
  * exact match, `~` a partial one, and `labelSelector` is ignored without an error.
  *
@@ -81,8 +81,8 @@ const SQL_CACHE_FILTERED_COUNTS: Record<string, (schema: any) => Record<string, 
   [HCI.VM_SNAPSHOT]:        (schema) => columnFilter(schema, 'TYPE', `=${ BACKUP_TYPE.SNAPSHOT }`),
   [HCI.STORAGE]:            () => ({ filter: 'parameters.backingImage=""' }),
   [HCI.CLOUD_TEMPLATE]:     () => ({ filter: `metadata.labels[${ HCI_ANNOTATIONS.CLOUD_INIT }]` }),
-  // The cache has no prefix match, so this hides names containing it
-  [HCI.NETWORK_ATTACHMENT]: () => ({ filter: 'metadata.name!~storagenetwork-' }),
+  // The storage network's annotation isn't indexed, but Harvester always creates it with this namespace and name prefix
+  [HCI.NETWORK_ATTACHMENT]: () => ({ filter: 'id!~harvester-system/storagenetwork-' }),
 };
 
 /**

@@ -214,8 +214,8 @@ describe('harvester store: side navigation counts', () => {
         expect(query(HCI.CLOUD_TEMPLATE)).toStrictEqual({ filter: 'metadata.labels[harvesterhci.io/cloud-init-template]', pagesize: '1' });
       });
 
-      it('should hide the storage network by its name', () => {
-        expect(query(HCI.NETWORK_ATTACHMENT)).toStrictEqual({ filter: 'metadata.name!~storagenetwork-', pagesize: '1' });
+      it('should hide the storage network by its namespace and name prefix, not other networks with a similar name', () => {
+        expect(query(HCI.NETWORK_ATTACHMENT)).toStrictEqual({ filter: 'id!~harvester-system/storagenetwork-', pagesize: '1' });
       });
 
       it('should filter the storage classes on an empty backing image', () => {
