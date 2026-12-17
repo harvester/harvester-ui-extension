@@ -15,7 +15,7 @@ import { BACKUP_TYPE } from '../config/types';
 import { HCI } from '../types';
 import HarvesterResource from './harvester';
 import { getVmCPUMemoryValues } from '../utils/cpuMemory';
-import { restoreErrorMessage } from '../utils/backup';
+import { isRestoreRunning, restoreErrorMessage } from '../utils/backup';
 import { sharedComputed } from '../utils/shared-computed';
 import { getBackupTarget, isBackupTargetSettingUnavailable } from '../utils/setting';
 
@@ -970,8 +970,7 @@ export default class VirtVm extends HarvesterResource {
       return r.metadata?.namespace === this.metadata?.namespace &&
         r.spec?.target?.name === this.metadata?.name &&
         !r.spec?.newVM &&
-        !r.isComplete &&
-        !restoreErrorMessage(r);
+        isRestoreRunning(r);
     });
 
     return mine.sort((a, b) => (b.metadata?.creationTimestamp || '').localeCompare(a.metadata?.creationTimestamp || ''))[0];
@@ -984,8 +983,7 @@ export default class VirtVm extends HarvesterResource {
     ) }`;
 
     const annotated = this.$getters['byId'](HCI.RESTORE, id);
-    const annotatedIsRunning = annotated && !annotated.isComplete && !restoreErrorMessage(annotated);
-    const res = annotatedIsRunning ? annotated : (this.restoreOfThisVM || annotated);
+    const res = annotated && isRestoreRunning(annotated) ? annotated : (this.restoreOfThisVM || annotated);
 
     if (res) {
       const backupId = `${ res.spec?.virtualMachineBackupNamespace }/${ res.spec?.virtualMachineBackupName }`;
@@ -1327,13 +1325,7 @@ export default class VirtVm extends HarvesterResource {
       return restoreError.message;
     }
 
-    const restoreFailure = restoreErrorMessage(this.restoreResource);
-
-    if (restoreFailure) {
-      return restoreFailure;
-    }
-
-    return this.ingoreVMMessage ? '' : super.stateDescription;
+    return restoreErrorMessage(this.restoreResource) || (this.ingoreVMMessage ? '' : super.stateDescription);
   }
 
   get displayCPU() {

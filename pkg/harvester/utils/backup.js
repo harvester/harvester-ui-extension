@@ -49,6 +49,10 @@ export function restoreErrorMessage(restore) {
   return error?.message || '';
 }
 
+export function isRestoreRunning(restore) {
+  return !restore.isComplete && !restoreErrorMessage(restore);
+}
+
 export function restorePhase(restore) {
   const conditions = restore?.status?.conditions || [];
   const progressing = conditions.find((c) => c.type === 'InProgress' && c.status === 'True');

@@ -65,8 +65,7 @@ import { CONFIGURABLE_TABLES } from '@shell/store/features';
 import { tableViewsOffFeature } from '../utils/table-views';
 import { SETTING } from '@shell/config/settings';
 import { primeBrandUpdater } from '../utils/prime-brand';
-import { registerResourceNotifications } from '../utils/resource-notifications';
-import { restoreProgress } from '../utils/restore-notifications';
+import { registerRestoreNotifications } from '../utils/restore-notifications';
 
 const TEMPLATE = HCI.VM_VERSION;
 const MONITORING_GROUP = 'Monitoring & Logging::Monitoring';
@@ -112,7 +111,7 @@ export function init($plugin, store) {
 
   const isSingleVirtualCluster = process.env.rancherEnv === PRODUCT_NAME;
 
-  registerResourceNotifications(store, restoreProgress);
+  registerRestoreNotifications(store);
 
   if (isSingleVirtualCluster) {
     const home = {
