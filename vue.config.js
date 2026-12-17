@@ -8,8 +8,22 @@ const baseConfig = config(__dirname, {
 
 const baseConfigureWebpack = baseConfig.configureWebpack;
 
+const devPort = Number(process.env.PORT) || 8005;
+
 module.exports = {
   ...baseConfig,
+
+  devServer: {
+    ...baseConfig.devServer,
+    port:   devPort,
+    client: {
+      ...baseConfig.devServer.client,
+      webSocketURL: {
+        ...baseConfig.devServer.client.webSocketURL,
+        port: devPort,
+      },
+    },
+  },
 
   configureWebpack(webpackConfig) {
     if (typeof baseConfigureWebpack === 'function') {
