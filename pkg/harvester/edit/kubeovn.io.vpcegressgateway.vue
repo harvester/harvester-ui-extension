@@ -123,6 +123,10 @@ export default {
   },
 
   computed: {
+    featureEnabled() {
+      return this.$store.getters['harvester-common/getFeatureEnabled']('vpcEgressGateway');
+    },
+
     allSubnets() {
       const inStore = this.$store.getters['currentProduct'].inStore;
 
@@ -518,7 +522,12 @@ export default {
 </script>
 
 <template>
-  <Loading v-if="$fetchState.pending" />
+  <Banner
+    v-if="!featureEnabled"
+    color="warning"
+    :label="t('harvester.egressGateway.unsupported')"
+  />
+  <Loading v-else-if="$fetchState.pending" />
   <CruResource
     v-else
     :done-route="doneRoute"
