@@ -1433,6 +1433,7 @@ harvester:
       title: 'Restoring virtual machine { name }'
       doneTitle: 'Virtual machine { name } restored'
       failedTitle: 'Restoring virtual machine { name } failed'
+      createdHint: Track its progress in the Notification Center.
 
   subnet:
     cidrBlock:
