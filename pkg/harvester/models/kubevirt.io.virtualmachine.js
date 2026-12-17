@@ -1001,24 +1001,26 @@ export default class VirtVm extends HarvesterResource {
       return {};
     }
 
-    const status = this.restoreResource?.status;
+    const restore = this.restoreResource;
 
-    if (status !== undefined) {
-      return {
-        type:       'restore',
-        percentage: status?.progress || 0,
-        complete:   !!status?.complete,
-        details:    { volumes: status?.restores || [] }
-      };
+    if (!restore || restoreErrorMessage(restore)) {
+      return {};
     }
 
-    return {};
+    const status = restore.status || {};
+
+    return {
+      type:       'restore',
+      percentage: status.progress || 0,
+      complete:   !!status.complete,
+      details:    { volumes: status.restores || [] }
+    };
   }
 
   get restoreState() {
     const restore = this.restoreResource;
 
-    if (!restore) {
+    if (!restore || restoreErrorMessage(restore)) {
       return true;
     }
 
@@ -1321,6 +1323,12 @@ export default class VirtVm extends HarvesterResource {
 
     if (restoreError?.message) {
       return restoreError.message;
+    }
+
+    const restoreFailure = restoreErrorMessage(this.restoreResource);
+
+    if (restoreFailure) {
+      return restoreFailure;
     }
 
     return this.ingoreVMMessage ? '' : super.stateDescription;

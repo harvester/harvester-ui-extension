@@ -164,8 +164,9 @@ describe('list: kubevirt.io.virtualmachine', () => {
         found: {
           [PVC]:         [{ spec: { volumeName: 'pv-a' } }, { spec: {} }],
           [HCI.RESTORE]: [
-            { spec: { target: { name: 'a' }, virtualMachineBackupName: 'backup-a' } },
-            { spec: { target: { name: 'not-on-the-page' }, virtualMachineBackupName: 'backup-other' } },
+            { metadata: { namespace: 'default' }, spec: { target: { name: 'a' }, virtualMachineBackupName: 'backup-a' } },
+            { metadata: { namespace: 'default' }, spec: { target: { name: 'not-on-the-page' }, virtualMachineBackupName: 'backup-other' } },
+            { metadata: { namespace: 'elsewhere' }, spec: { target: { name: 'a' }, virtualMachineBackupName: 'backup-elsewhere' } },
           ],
           [HCI.VMI]: [{ metadata: { name: 'a', uid: 'uid-a' } }, { metadata: { name: 'b', uid: 'uid-b' } }],
         }

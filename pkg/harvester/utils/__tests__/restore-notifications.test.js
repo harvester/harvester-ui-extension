@@ -19,7 +19,7 @@ function restore(name, status) {
 
 const failed = {
   conditions: [{
-    type: 'Progressing', status: 'False', reason: 'Error', message: 'boom'
+    type: 'InProgress', status: 'False', reason: 'Error', message: 'boom'
   }]
 };
 
@@ -38,7 +38,7 @@ describe('restoreNotification', () => {
     const running = restore('vm1', {
       progress:   40,
       conditions: [{
-        type: 'Progressing', status: 'True', message: 'Restoring volumes'
+        type: 'InProgress', status: 'True', message: 'Restoring volumes'
       }]
     });
 

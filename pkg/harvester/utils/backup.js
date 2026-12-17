@@ -44,14 +44,14 @@ export function getFsFreezeDeadlineOptions(t) {
 
 export function restoreErrorMessage(restore) {
   const conditions = restore?.status?.conditions || [];
-  const error = conditions.find((c) => c.type === 'Progressing' && c.status === 'False' && c.reason === 'Error');
+  const error = conditions.find((c) => c.type === 'InProgress' && c.status === 'False' && c.reason === 'Error');
 
   return error?.message || '';
 }
 
 export function restorePhase(restore) {
   const conditions = restore?.status?.conditions || [];
-  const progressing = conditions.find((c) => c.type === 'Progressing' && c.status === 'True');
+  const progressing = conditions.find((c) => c.type === 'InProgress' && c.status === 'True');
 
   return progressing?.message || '';
 }

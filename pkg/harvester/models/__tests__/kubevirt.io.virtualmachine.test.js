@@ -339,6 +339,25 @@ describe('class VirtVm', () => {
       expect(progress.percentage).toBe(0);
       expect(progress.complete).toBe(false);
     });
+
+    it('should start at 0% while the restore has no status yet', () => {
+      const progress = restoreVm(undefined).restoreProgress;
+
+      expect(progress.percentage).toBe(0);
+      expect(progress.complete).toBe(false);
+    });
+
+    it('should not show a failed restore as restoring and should show its error', () => {
+      const vm = restoreVm({
+        conditions: [{
+          type: 'InProgress', status: 'False', reason: 'Error', message: 'boom'
+        }]
+      });
+
+      expect(vm.restoreState).toBe(true);
+      expect(vm.restoreProgress).toStrictEqual({});
+      expect(vm.stateDescription).toBe('boom');
+    });
   });
 
   describe('encryptedVolumeType', () => {

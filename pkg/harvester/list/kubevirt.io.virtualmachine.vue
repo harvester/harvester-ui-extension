@@ -246,7 +246,8 @@ export default {
         this.findPageByField(HCI.VMI, 'metadata.name', vmNames, force),
         this.findPageByField(HCI.VMIM, this.printerColumnField(HCI.VMIM, 'VMI'), vmNames, force),
       ]));
-      const restores = allRestores.filter((restore) => vmNames.includes(restore.spec?.target?.name));
+      const vmIds = new Set(page.map((vm) => `${ vm.metadata.namespace }/${ vm.metadata.name }`));
+      const restores = allRestores.filter((restore) => vmIds.has(`${ restore.metadata?.namespace }/${ restore.spec?.target?.name }`));
 
       await Promise.allSettled([
         this.findPageByField(PV, 'metadata.name', uniq(pvcs.map((pvc) => pvc.spec?.volumeName)), force),
