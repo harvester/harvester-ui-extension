@@ -153,7 +153,7 @@ export default {
           errors.push(this.t('validation.required', { key: this.t('generic.name') }, true));
         }
 
-        errors.push(...this.validateBfdPort());
+        errors.push(...this.bfdPortErrors);
 
         if (errors.length > 0) {
           buttonCb(false);
@@ -161,7 +161,10 @@ export default {
 
           return false;
         }
-        this.applyBfdPort();
+
+        if (this.egressGatewayEnabled) {
+          this.applyBfdPort();
+        }
         await this.value.save();
         buttonCb(true);
         this.done();

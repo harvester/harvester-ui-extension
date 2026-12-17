@@ -87,6 +87,30 @@ describe('edit: kubeovn.io.vpc', () => {
     })).toStrictEqual(errors);
   });
 
+  it.each([
+    ['the feature is off, leaving the hidden BFD port untouched', false, true, 0],
+    ['the feature is on, blocked by the invalid BFD port', true, false, 1],
+  ])('should save a VPC with an enabled BFD port without an IP while %s', async(_, egressGatewayEnabled, saved, errorCount) => {
+    const save = jest.fn();
+    const done = jest.fn();
+    const buttonCb = jest.fn();
+    const spec = { bfdPort: { enabled: true } };
+    const context = createContext({
+      egressGatewayEnabled, done, errors: []
+    }, spec, { save });
+
+    context.validateBfdPort = validateBfdPort;
+    context.applyBfdPort = applyBfdPort;
+    context.bfdPortErrors = bfdPortErrors.call(context);
+
+    await EditVPC.methods.saveVpc.call(context, buttonCb);
+
+    expect(save).toHaveBeenCalledTimes(saved ? 1 : 0);
+    expect(buttonCb).toHaveBeenCalledWith(saved);
+    expect(context.errors).toHaveLength(errorCount);
+    expect(spec.bfdPort).toStrictEqual({ enabled: true });
+  });
+
   it('should list the gateways that need the BFD port only while it is disabled', () => {
     const bfdEgressGateways = [{ id: 'default/gateway1' }];
 
