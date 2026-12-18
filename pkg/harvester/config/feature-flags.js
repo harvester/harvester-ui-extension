@@ -93,6 +93,9 @@ const FEATURE_FLAGS = {
     'thirdPartyVMBackup',
     'vpcEgressGateway',
   ],
+  'v1.11.0': [
+    'isolatedUplinkMode',
+  ],
 };
 
 const generateFeatureFlags = () => {
