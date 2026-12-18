@@ -29,6 +29,7 @@ import VlanStatus from './VlanStatus';
 import HarvesterKsmtuned from './HarvesterKsmtuned.vue';
 import HarvesterHugepages from './HarvesterHugepages.vue';
 import HarvesterSeeder from './HarvesterSeeder';
+import HarvesterHostNics from './HarvesterHostNics';
 
 const LONGHORN_SYSTEM = 'longhorn-system';
 
@@ -45,6 +46,7 @@ export default {
     Disk,
     InfoBox,
     VlanStatus,
+    HarvesterHostNics,
     LabelValue,
     HarvesterKsmtuned,
     HarvesterHugepages,
@@ -219,6 +221,16 @@ export default {
 
     hasBlockDevicesSchema() {
       return !!this.$store.getters['harvester/schemaFor'](HCI.BLOCK_DEVICE);
+    },
+
+    hasPhysicalNics() {
+      if (!this.$store.getters['harvester/schemaFor'](HCI.LINK_MONITOR)) {
+        return false;
+      }
+      const inStore = this.$store.getters['currentProduct'].inStore;
+      const linkMonitors = this.$store.getters[`${ inStore }/all`](HCI.LINK_MONITOR) || [];
+
+      return linkMonitors.some((lm) => (lm?.status?.linkStatus?.[this.value.id] || []).some((l) => l.type === 'device'));
     },
 
     hasHostNetworksSchema() {
@@ -417,6 +429,15 @@ export default {
             :mode="mode"
           />
         </InfoBox>
+      </Tab>
+      <Tab
+        v-if="hasPhysicalNics"
+        name="nics"
+        :label="t('harvester.host.tabs.nics')"
+        :weight="1.5"
+        class="bordered-table"
+      >
+        <HarvesterHostNics :node="value" />
       </Tab>
       <Tab
         v-if="hasBlockDevicesSchema"
