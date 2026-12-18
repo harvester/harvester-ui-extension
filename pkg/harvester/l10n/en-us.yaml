@@ -1629,6 +1629,7 @@ harvester:
       placeholder: Select a subnet
   egressGateway:
     label: Egress Gateways
+    unsupported: Egress Gateways require [[Harvester]] v1.10.0 or later.
     vpc:
       label: VPC
       placeholder: Select a VPC
