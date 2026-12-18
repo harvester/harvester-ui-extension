@@ -65,7 +65,7 @@ export default {
     });
 
     this.enableMergeAcrossNodes = !!this.ksmtuned.spec?.mergeAcrossNodes;
-    this.spec = this.ksmtuned.spec;
+    this.spec = clone(this.ksmtuned.spec);
     this.originSpec = clone(this.ksmtuned.spec);
   },
 
