@@ -15,13 +15,14 @@ const VM_ID = 'ns1/vm1';
 // Creates a VM model with mocked store getters. Like the real store, `all` returns the same array that is mutated in place.
 // Reads from the global `$rootGetters` are recorded in `globalReads`.
 function createVm({
-  vm = {}, vmi, pods = [], pvcs = [], restores = [], backups = [], claims = ['disk-pvc'], printableStatus, root = {}
+  vm = {}, vmi, pods = [], pvcs = [], restores = [], backups = [], vmims = [], claims = ['disk-pvc'], printableStatus, root = {}
 } = {}) {
   const lists = reactive({
     [POD]:         pods,
     [PVC]:         pvcs,
     [HCI.RESTORE]: restores,
     [HCI.BACKUP]:  backups,
+    [HCI.VMIM]:    vmims,
   });
   const byId = { [HCI.VMI]: vmi ? [vmi] : [] };
 
@@ -462,6 +463,36 @@ describe('class VirtVm', () => {
       expect(vm.actualState).toBe('Restoring');
     });
 
+    it('should be Restore Failed with the error as description when the restore failed', () => {
+      const { vm } = createVm({
+        vmi: readyVmi(),
+        vm:  {
+          metadata: {
+            name: 'vm1', namespace: 'ns1', annotations: { 'restore.harvesterhci.io/name': 'r1' }
+          }
+        },
+        restores: [{
+          id:         'ns1/r1',
+          isComplete: false,
+          status:     {
+            conditions: [
+              {
+                type: 'InProgress', status: 'False', reason: 'Error', message: 'volume restore failed'
+              },
+              {
+                type: 'Ready', status: 'False', reason: 'Error', message: 'volume restore failed'
+              },
+            ]
+          }
+        }]
+      });
+
+      expect(vm.actualState).toBe('Restore Failed');
+      expect(vm.stateColor).toBe('text-error');
+      expect(vm.stateDescription).toBe('volume restore failed');
+      expect(vm.restoreProgress).toStrictEqual({});
+    });
+
     it('should not be Restoring if the restore of the annotation does not exist', () => {
       const { vm } = createVm({
         vmi: readyVmi(),
@@ -474,6 +505,73 @@ describe('class VirtVm', () => {
       });
 
       expect(vm.actualState).toBe('Running');
+    });
+  });
+
+  describe('migrationRetry', () => {
+    const volumesChange = {
+      type: 'VolumesChange', status: 'True', lastTransitionTime: '2026-12-04T14:32:44Z'
+    };
+    const vmim = (name, created, phase, extra = {}) => ({
+      metadata: {
+        namespace: 'ns1', name, creationTimestamp: created
+      },
+      spec:     { vmiName: 'vm1' },
+      status:   { phase, ...extra },
+    });
+
+    it('should be null when no storage migration is running', () => {
+      const { vm } = createVm({ vmi: readyVmi(), vmims: [vmim('m1', '2026-12-04T14:32:49Z', 'Failed')] });
+
+      expect(vm.migrationRetry).toBeNull();
+    });
+
+    it('should be null while the first attempt is still running', () => {
+      const { vm } = createVm({
+        vmi:   readyVmi(),
+        vm:    { status: { created: true, conditions: [volumesChange] } },
+        vmims: [vmim('m1', '2026-12-04T14:32:49Z', 'Scheduling')],
+      });
+
+      expect(vm.migrationRetry).toBeNull();
+    });
+
+    it('should count the failed attempts of the current run and report the last phase', () => {
+      const { vm } = createVm({
+        vmi:   readyVmi(),
+        vm:    { status: { created: true, conditions: [volumesChange] } },
+        vmims: [
+          vmim('old', '2026-12-01T10:00:00Z', 'Failed'),
+          vmim('m1', '2026-12-04T14:32:49Z', 'Failed', {
+            phaseTransitionTimestamps: [
+              { phase: 'Pending' }, { phase: 'Scheduling' }, { phase: 'Failed' }
+            ]
+          }),
+          vmim('m2', '2026-12-04T14:37:54Z', 'Failed', {
+            phaseTransitionTimestamps: [{ phase: 'Pending' }, { phase: 'Scheduling' }, { phase: 'Failed' }],
+            migrationState:            { failureReason: 'target pod unschedulable' },
+          }),
+          vmim('m3', '2026-12-04T14:42:59Z', 'Scheduling'),
+          { ...vmim('other', '2026-12-04T14:40:00Z', 'Failed'), spec: { vmiName: 'vm2' } },
+        ],
+      });
+
+      expect(vm.migrationRetry).toMatchObject({
+        count: 2, phase: 'Scheduling', reason: 'target pod unschedulable'
+      });
+      expect(vm.migrationRetry.message).toContain('harvester.virtualMachine.migrationRetry.attempts');
+      expect(vm.migrationRetry.message).toContain('target pod unschedulable');
+    });
+
+    it('should point to the events when KubeVirt reports no failure reason', () => {
+      const { vm } = createVm({
+        vmi:   readyVmi(),
+        vm:    { status: { created: true, conditions: [volumesChange] } },
+        vmims: [vmim('m1', '2026-12-04T14:32:49Z', 'Failed')],
+      });
+
+      expect(vm.migrationRetry.reason).toBe('');
+      expect(vm.migrationRetry.message).toContain('harvester.virtualMachine.migrationRetry.noReason');
     });
   });
 

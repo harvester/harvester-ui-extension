@@ -41,6 +41,10 @@ export default {
         out.push(this.row?.migrationMessage.message);
       }
 
+      if (this.row?.migrationRetry?.message) {
+        out.push(this.row.migrationRetry.message);
+      }
+
       if (this.row.warningMessage?.message) {
         if (this.row.warningMessage?.pod) {
           const pod = this.row.warningMessage.pod;
@@ -107,55 +111,54 @@ export default {
 </script>
 
 <template>
-  <span>
+  <span class="state">
     <HarvesterMigrationState
       v-show="isMigrating"
       :vm-resource="row"
       @state-changed="migrationStateChanged"
     />
-    <div
+    <VMState
       v-show="!isMigrating"
-      class="state"
+      :row="row"
+    />
+    <!-- The warning stays visible while a migration badge is shown, otherwise the reason of a stuck migration is hidden -->
+    <v-dropdown
+      v-if="warningMessage.length"
+      ref="popover"
+      trigger="manual"
+      offset="16"
     >
-      <VMState :row="row" />
-      <v-dropdown
-        v-if="warningMessage.length"
-        ref="popover"
-        trigger="manual"
-        offset="16"
+      <span
+        class="tooltip-target"
+        @mouseenter="showMessage(true)"
+        @mouseleave="delayClose()"
       >
-        <span
-          class="tooltip-target"
-          @mouseenter="showMessage(true)"
-          @mouseleave="delayClose()"
-        >
-          <i class="icon icon-warning icon-lg text-warning" />
-        </span>
+        <i class="icon icon-warning icon-lg text-warning" />
+      </span>
 
-        <template #popper>
-          <div
-            @mouseenter="showMessage(true)"
-            @mouseleave="showMessage(false)"
+      <template #popper>
+        <div
+          @mouseenter="showMessage(true)"
+          @mouseleave="showMessage(false)"
+        >
+          <p
+            v-for="(message, index) in warningMessage"
+            :key="index"
           >
-            <p
-              v-for="(message, index) in warningMessage"
-              :key="index"
+            {{ index + 1 }}.
+            <a
+              v-if="canMiss(row, message)"
+              class="text-link"
+              role="button"
+              @click="dismiss"
             >
-              {{ index + 1 }}.
-              <a
-                v-if="canMiss(row, message)"
-                class="text-link"
-                role="button"
-                @click="dismiss"
-              >
-                {{ t('harvester.upgradePage.dismissMessage') }}
-              </a>
-              {{ message }}
-            </p>
-          </div>
-        </template>
-      </v-dropdown>
-    </div>
+              {{ t('harvester.upgradePage.dismissMessage') }}
+            </a>
+            {{ message }}
+          </p>
+        </div>
+      </template>
+    </v-dropdown>
   </span>
 </template>
 

@@ -30,6 +30,9 @@ const NOT_READY = 'Not Ready';
 const AGENT_CONNECTED = 'AgentConnected';
 
 const PAUSED = 'Paused';
+const RESTORE_FAILED = 'Restore Failed';
+const RESTORE_REASON_ERROR = 'Error';
+const VOLUMES_CHANGE = 'VolumesChange';
 const PAUSED_VM_MODAL_MESSAGE =
   'This VM has been paused. If you wish to unpause it, please click the Unpause button below. For further details, please check with your system administrator.';
 
@@ -72,6 +75,10 @@ const StateChangeRequest = {
 
 const STARTING_MESSAGE =
   'This virtual machine will start shortly. Preparing storage, networking, and compute resources.';
+
+function colorForVmState(state) {
+  return state === RESTORE_FAILED ? 'text-error' : colorForState(state);
+}
 
 const VMIPhase = {
   Pending:    'Pending',
@@ -982,8 +989,20 @@ export default class VirtVm extends HarvesterResource {
     return res;
   }
 
+  // A failed restore never sets status.complete, so the error condition has to be checked explicitly
+  get restoreError() {
+    const conditions = this.restoreResource?.status?.conditions || [];
+    const ready = conditions.find((c) => c.type === 'Ready');
+
+    if (ready?.status === 'False' && ready?.reason === RESTORE_REASON_ERROR) {
+      return ready.message || RESTORE_FAILED;
+    }
+
+    return null;
+  }
+
   get restoreProgress() {
-    if (this.isVMError || this.isTerminating) {
+    if (this.isVMError || this.isTerminating || this.restoreError) {
       return {};
     }
 
@@ -1012,7 +1031,7 @@ export default class VirtVm extends HarvesterResource {
 
   get actualState() {
     if (!this.restoreState) {
-      return 'Restoring';
+      return this.restoreError ? RESTORE_FAILED : 'Restoring';
     }
 
     if (this.isTerminating) {
@@ -1084,6 +1103,48 @@ export default class VirtVm extends HarvesterResource {
     return null;
   }
 
+  // KubeVirt keeps retrying a storage migration (VolumesChange=True) with a new VirtualMachineInstanceMigration
+  // after each failed attempt, so the badge stays in a migrating state. Report the failed attempts of the current run.
+  // KubeVirt garbage-collects old finalized migrations, so the count is a lower bound ("at least N").
+  get migrationRetry() {
+    const conditions = this.status?.conditions || [];
+    const volumesChange = conditions.find((c) => c.type === VOLUMES_CHANGE && c.status === 'True');
+
+    if (!volumesChange) {
+      return null;
+    }
+
+    const since = volumesChange.lastTransitionTime || '';
+    const failed = (this.$getters['all'](HCI.VMIM) || []).filter((m) => m.metadata?.namespace === this.metadata?.namespace &&
+      m.spec?.vmiName === this.metadata?.name &&
+      m.status?.phase === VMIPhase.Failed &&
+      (m.metadata?.creationTimestamp || '') >= since
+    );
+
+    if (!failed.length) {
+      return null;
+    }
+
+    const last = failed.reduce((a, b) => ((b.metadata?.creationTimestamp || '') > (a.metadata?.creationTimestamp || '') ? b : a));
+    const phases = (last.status?.phaseTransitionTimestamps || []).filter((p) => p.phase !== VMIPhase.Failed);
+    const phase = phases.length ? phases[phases.length - 1].phase : '';
+    const reason = last.status?.migrationState?.failureReason || '';
+    let message = this.t('harvester.virtualMachine.migrationRetry.attempts', { count: failed.length });
+
+    if (phase) {
+      message = `${ message } ${ this.t('harvester.virtualMachine.migrationRetry.phase', { phase }) }`;
+    }
+    if (reason) {
+      message = `${ message } ${ reason }`;
+    } else {
+      message = `${ message } ${ this.t('harvester.virtualMachine.migrationRetry.noReason') }`;
+    }
+
+    return {
+      count: failed.length, phase, reason, message
+    };
+  }
+
   get migrationMessage() {
     if (
       !!this?.vmi?.migrationState &&
@@ -1103,16 +1164,14 @@ export default class VirtVm extends HarvesterResource {
   }
 
   get stateColor() {
-    const state = this.actualState;
-
-    return colorForState(state);
+    return colorForVmState(this.actualState);
   }
 
   // Evaluate actualState once, the base implementation does it in stateColor and stateDisplay
   get stateSort() {
     const state = this.actualState;
 
-    return stateSort(colorForState(state), state);
+    return stateSort(colorForVmState(state), state);
   }
 
   get networkIps() {
@@ -1301,11 +1360,8 @@ export default class VirtVm extends HarvesterResource {
       return this.t('harvester.virtualMachine.hotplug.restartVMMessage');
     }
 
-    const restoreConditions = this.restoreResource?.status?.conditions || [];
-    const restoreError = restoreConditions.find((s) => s.error === true && s.reason === 'Error' && s.type === 'Ready');
-
-    if (restoreError?.message) {
-      return restoreError.message;
+    if (this.restoreError) {
+      return this.restoreError;
     }
 
     return this.ingoreVMMessage ? '' : super.stateDescription;
