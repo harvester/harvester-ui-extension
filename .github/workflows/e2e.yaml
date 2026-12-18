@@ -1,0 +1,89 @@
+name: E2E
+
+# Runs the Cypress suite against the dev server replaying a recorded backend (cypress/README.md), so
+# no Harvester or Rancher is needed: standalone replays Harvester's own UI, rancher the extension in Rancher.
+on:
+  pull_request:
+    branches:
+      - main
+      - 'release-*'
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: ${{ matrix.mode }} ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode:
+          - standalone
+          - rancher
+        suite:
+          - pages
+          - accessibility
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup env
+        uses: ./.github/actions/setup
+
+      # Cypress 15.19.0 aborts on Chrome 158 when it opens the second spec ("* is not a valid URL"), as
+      # rancher/dashboard found. Remove this once @rancher/cypress brings Cypress 15.21.2+ or 16.3.0+
+      - name: Install Chrome 157
+        shell: bash
+        env:
+          CHROME_VERSION: 157.0.8103.78-1
+          CHROME_SHA256: 4d740636b5c96f687798602c5aad6a5a270f44dd02e48db0638ae77aa4867b1b
+        run: |
+          deb="google-chrome-stable_${CHROME_VERSION}_amd64.deb"
+          wget -q -O "/tmp/$deb" "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/$deb"
+          echo "$CHROME_SHA256  /tmp/$deb" | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y --allow-downgrades "/tmp/$deb"
+          google-chrome --version
+
+      - name: Start the dev server with the recording
+        shell: bash
+        run: |
+          yarn dev:recorded${{ matrix.mode == 'rancher' && ':rancher' || '' }} > dev-server.log 2>&1 &
+          # The dev server holds requests until the first build is done
+          timeout 600 bash -c 'until curl -skf -o /dev/null https://127.0.0.1:8005/; do sleep 5; done'
+
+      - name: Run Cypress
+        shell: bash
+        env:
+          TEST_A11Y: ${{ matrix.suite == 'accessibility' && 'true' || '' }}
+          TEST_HARVESTER_MODE: ${{ matrix.mode }}
+        run: yarn cy:run
+
+      - name: List requests missing from the recording
+        if: always()
+        shell: bash
+        run: node scripts/e2e/replay-misses.mjs dev-server.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarise accessibility
+        if: always() && matrix.suite == 'accessibility'
+        shell: bash
+        run: node scripts/e2e/a11y-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.mode }}-${{ matrix.suite }}
+          path: |
+            cypress/accessibility
+            cypress/reports
+            cypress/screenshots
+            cypress/videos
+            browser-logs
+            dev-server.log
+          if-no-files-found: ignore
