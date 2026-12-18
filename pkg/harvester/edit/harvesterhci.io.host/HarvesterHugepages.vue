@@ -4,6 +4,8 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import { HCI } from '../../types';
 import { DOC } from '../../config/doc-links';
 import { MEBIBYTE } from '../../utils/unit';
+import isEqual from 'lodash/isEqual';
+import { clone } from '@shell/utils/object';
 
 export const hugepagesTHPEnabledMode = [{
   label: 'Always',
@@ -83,6 +85,10 @@ export default {
 
   methods: {
     async saveHugepages() {
+      if (isEqual(this.spec, this.originSpec)) {
+        return;
+      }
+
       this.hugepages['spec'] = this.spec;
 
       await this.hugepages.save().catch((reason) => {
@@ -106,15 +112,17 @@ export default {
     this.hugepages = hash.find((node) => {
       return node.id === this.node.id;
     });
-    this.spec = this.hugepages.spec;
+    this.spec = clone(this.hugepages.spec);
+    this.originSpec = clone(this.hugepages.spec);
     this.spec.static = this.spec.static || { hugepages: 0 };
     this.spec.static.hugepages = this.spec.static.hugepages || 0;
   },
 
   data() {
     return {
-      hugepages: {},
-      spec:      { static: {}, transparent: {} },
+      hugepages:  {},
+      originSpec: {},
+      spec:       { static: {}, transparent: {} },
       hugepagesTHPEnabledMode,
       hugepagesTHPShmemEnabledMode,
       hugepagesTHPDefragMode,
