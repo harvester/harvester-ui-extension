@@ -65,8 +65,12 @@ export default {
   },
 
   computed: {
+    egressGatewayEnabled() {
+      return this.$store.getters['harvester-common/getFeatureEnabled']('vpcEgressGateway');
+    },
+
     bfdPortErrors() {
-      return this.isView ? [] : this.validateBfdPort();
+      return this.isView || !this.egressGatewayEnabled ? [] : this.validateBfdPort();
     },
 
     validationPassed() {
@@ -149,7 +153,7 @@ export default {
           errors.push(this.t('validation.required', { key: this.t('generic.name') }, true));
         }
 
-        errors.push(...this.validateBfdPort());
+        errors.push(...this.bfdPortErrors);
 
         if (errors.length > 0) {
           buttonCb(false);
@@ -157,7 +161,10 @@ export default {
 
           return false;
         }
-        this.applyBfdPort();
+
+        if (this.egressGatewayEnabled) {
+          this.applyBfdPort();
+        }
         await this.value.save();
         buttonCb(true);
         this.done();
@@ -222,6 +229,7 @@ export default {
         />
       </Tab>
       <Tab
+        v-if="egressGatewayEnabled"
         name="bfdPort"
         :label="t('harvester.vpc.bfdPort.label')"
         :weight="-3"
