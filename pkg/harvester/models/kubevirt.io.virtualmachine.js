@@ -15,6 +15,7 @@ import { BACKUP_TYPE } from '../config/types';
 import { HCI } from '../types';
 import HarvesterResource from './harvester';
 import { getVmCPUMemoryValues } from '../utils/cpuMemory';
+import { isRestoreRunning, restoreErrorMessage } from '../utils/backup';
 import { sharedComputed } from '../utils/shared-computed';
 import { getBackupTarget, isBackupTargetSettingUnavailable } from '../utils/setting';
 
@@ -963,13 +964,26 @@ export default class VirtVm extends HarvesterResource {
     return get(this, 'spec.volumeClaimTemplates') === null ? [] : this.spec.volumeClaimTemplates;
   }
 
+  get restoreOfThisVM() {
+    const restores = this.$getters['all'](HCI.RESTORE) || [];
+    const mine = restores.filter((r) => {
+      return r.metadata?.namespace === this.metadata?.namespace &&
+        r.spec?.target?.name === this.metadata?.name &&
+        !r.spec?.newVM &&
+        isRestoreRunning(r);
+    });
+
+    return mine.sort((a, b) => (b.metadata?.creationTimestamp || '').localeCompare(a.metadata?.creationTimestamp || ''))[0];
+  }
+
   get restoreResource() {
     const id = `${ this.metadata.namespace }/${ get(
       this,
       `metadata.annotations."${ HCI_ANNOTATIONS.RESTORE_NAME }"`
     ) }`;
 
-    const res = this.$getters['byId'](HCI.RESTORE, id);
+    const annotated = this.$getters['byId'](HCI.RESTORE, id);
+    const res = annotated && isRestoreRunning(annotated) ? annotated : (this.restoreOfThisVM || annotated);
 
     if (res) {
       const backupId = `${ res.spec?.virtualMachineBackupNamespace }/${ res.spec?.virtualMachineBackupName }`;
@@ -987,23 +1001,26 @@ export default class VirtVm extends HarvesterResource {
       return {};
     }
 
-    const status = this.restoreResource?.status;
+    const restore = this.restoreResource;
 
-    if (status !== undefined) {
-      return {
-        type:       'restore',
-        percentage: status?.progress || 0,
-        details:    { volumes: status?.restores || [] }
-      };
+    if (!restore || restoreErrorMessage(restore)) {
+      return {};
     }
 
-    return {};
+    const status = restore.status || {};
+
+    return {
+      type:       'restore',
+      percentage: status.progress || 0,
+      complete:   !!status.complete,
+      details:    { volumes: status.restores || [] }
+    };
   }
 
   get restoreState() {
     const restore = this.restoreResource;
 
-    if (!restore) {
+    if (!restore || restoreErrorMessage(restore)) {
       return true;
     }
 
@@ -1308,7 +1325,7 @@ export default class VirtVm extends HarvesterResource {
       return restoreError.message;
     }
 
-    return this.ingoreVMMessage ? '' : super.stateDescription;
+    return restoreErrorMessage(this.restoreResource) || (this.ingoreVMMessage ? '' : super.stateDescription);
   }
 
   get displayCPU() {
