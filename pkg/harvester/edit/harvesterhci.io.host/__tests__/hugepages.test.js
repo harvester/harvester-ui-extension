@@ -1,12 +1,13 @@
 import { mount } from '@vue/test-utils';
 import HarvesterHugepages from '../HarvesterHugepages.vue';
+import { LabeledInput } from '@components/Form/LabeledInput';
 
-function mountOptions({ featureEnabled = true } = {}) {
+function mountOptions({ featureEnabled = true, hugepages = 0 } = {}) {
   return mount(HarvesterHugepages, {
     props: { node: {}, registerBeforeHook: jest.fn() },
     data:  () => ({
       spec: {
-        static:      { hugepages: 0 },
+        static:      { hugepages },
         transparent: {
           defrag:       'madvise',
           enabled:      'always',
@@ -14,7 +15,12 @@ function mountOptions({ featureEnabled = true } = {}) {
         },
       },
     }),
-    global: { mocks: { $store: { getters: { 'harvester-common/getFeatureEnabled': () => featureEnabled } } } }
+    global: {
+      mocks: {
+        t:      (key, args) => (args ? `${ key } ${ JSON.stringify(args) }` : key),
+        $store: { getters: { 'harvester-common/getFeatureEnabled': () => featureEnabled } }
+      }
+    }
   });
 }
 
@@ -63,5 +69,11 @@ describe('component: HarvesterHugepages', () => {
 
     await HarvesterHugepages.fetch.call(hugepages);
     expect(hugepages.spec.static.hugepages).toBe(1024);
+  });
+
+  it('static hugepages reserved total RAM should be 2x the number of hugepages in MiB', () => {
+    const wrapper = mountOptions({ hugepages: 1024 });
+
+    expect(wrapper.findComponent(LabeledInput).props().label).toBe('harvester.host.hugepages.static.hugepages {"total":"2048Mi"}');
   });
 });

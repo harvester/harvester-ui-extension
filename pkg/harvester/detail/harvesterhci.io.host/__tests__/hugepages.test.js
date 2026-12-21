@@ -33,7 +33,12 @@ function mountOptions({ featureEnabled = true, specStatic = null } = {}) {
         },
       }
     }),
-    global: { mocks: { $store: { getters: { 'harvester-common/getFeatureEnabled': () => featureEnabled } } } }
+    global: {
+      mocks: {
+        t:      (key, args) => (args ? `${ key } ${ JSON.stringify(args) }` : key),
+        $store: { getters: { 'harvester-common/getFeatureEnabled': () => featureEnabled } }
+      }
+    },
   });
 }
 
@@ -67,5 +72,11 @@ describe('component: HarvesterHugepages', () => {
     const wrapper = mountOptions({ specStatic: { hugepages: 1024 } });
 
     expect(wrapper.findAllComponents(LabelValue)[9].props().value).toBe(1024);
+  });
+
+  it('static hugepages reserved total RAM should be 2x the number of hugepages in MiB', () => {
+    const wrapper = mountOptions({ specStatic: { hugepages: 1024 } });
+
+    expect(wrapper.findAllComponents(LabelValue)[9].props().name).toBe('harvester.host.hugepages.static.hugepages {"total":"2048Mi"}');
   });
 });
