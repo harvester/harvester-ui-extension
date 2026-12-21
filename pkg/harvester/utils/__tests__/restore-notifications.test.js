@@ -242,7 +242,13 @@ describe('registerRestoreNotifications with the real notification store', () => 
   function realStore(notifications = [], have = true, addDelay = 0) {
     const growl = jest.fn();
     const store = createStore({
-      getters: { clusterId: () => 'local' },
+      state:     { cluster: 'local' },
+      getters:   { clusterId: (state) => state.cluster },
+      mutations: {
+        setCluster(state, cluster) {
+          state.cluster = cluster;
+        }
+      },
       modules: {
         harvester: {
           namespaced: true,
@@ -256,6 +262,10 @@ describe('registerRestoreNotifications with the real notification store', () => 
             setRestores(state, restores) {
               state.restores = restores;
               state.have = true;
+            },
+            reset(state) {
+              state.restores = [];
+              state.have = false;
             }
           },
           actions: { findAll: () => Promise.resolve() }
@@ -376,6 +386,60 @@ describe('registerRestoreNotifications with the real notification store', () => 
     expect(shown(store)).toStrictEqual([{
       id: 'restore/local/default/restore-vm1', level: NotificationLevel.Task, progress: 30
     }]);
+    expect(finish()).toStrictEqual([]);
+  });
+
+  const item = (store, name) => store.getters['notifications/all'].find(({ id }) => id.endsWith(`restore-${ name }`));
+
+  it('should mark a progress notification as unknown when the harvester store is emptied, and update it on return', async() => {
+    const { store, finish } = realStore();
+
+    registerRestoreNotifications(store);
+    await set(store, [restore('vm1', { progress: 30 })]);
+
+    store.commit('harvester/reset');
+    await nextTick();
+    await flush();
+
+    expect(item(store, 'vm1')).toMatchObject({
+      level: NotificationLevel.Task, message: 'harvester.restore.notification.unknown', progress: undefined
+    });
+
+    await set(store, [restore('vm1', { progress: 60 })]);
+    expect(item(store, 'vm1')).toMatchObject({ level: NotificationLevel.Task, progress: 60 });
+    expect(item(store, 'vm1').message).not.toBe('harvester.restore.notification.unknown');
+    expect(finish()).toStrictEqual([]);
+  });
+
+  it('should settle an unknown notification with the result of the restore on return', async() => {
+    const { store, finish } = realStore();
+
+    registerRestoreNotifications(store);
+    await set(store, [restore('done', { progress: 30 }), restore('bad', { progress: 30 }), restore('gone', { progress: 30 })]);
+
+    store.commit('harvester/reset');
+    await nextTick();
+    await flush();
+    await set(store, [restore('done', { progress: 100, complete: true }), restore('bad', { progress: 30, ...failed })]);
+
+    expect(item(store, 'done').level).toBe(NotificationLevel.Success);
+    expect(item(store, 'bad').level).toBe(NotificationLevel.Error);
+    expect(item(store, 'gone')).toBeUndefined();
+    expect(finish()).toStrictEqual([]);
+  });
+
+  it('should mark the progress notifications of the cluster that was left as unknown', async() => {
+    const { store, finish } = realStore();
+
+    registerRestoreNotifications(store);
+    await set(store, [restore('vm1', { progress: 30 })]);
+
+    store.commit('harvester/reset');
+    store.commit('setCluster', 'other');
+    await nextTick();
+    await flush();
+
+    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.unknown', progress: undefined });
     expect(finish()).toStrictEqual([]);
   });
 

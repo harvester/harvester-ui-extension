@@ -83,6 +83,19 @@ export function syncRestoreNotifications(restores, existing, t, cluster) {
   return actions;
 }
 
+export function abandonRestoreNotifications(existing, t) {
+  return existing
+    .filter((notification) => notification.level === NotificationLevel.Task)
+    .map((notification) => ({
+      type:         'update',
+      notification: {
+        id:       notification.id,
+        message:  t('harvester.restore.notification.unknown'),
+        progress: undefined
+      }
+    }));
+}
+
 function notificationsOf(getters, cluster) {
   const prefix = `${ PREFIX }${ cluster }/`;
 
@@ -90,7 +103,9 @@ function notificationsOf(getters, cluster) {
 }
 
 export function registerRestoreNotifications(store) {
-  const run = { busy: false, again: false };
+  const run = {
+    busy: false, again: false, tracked: null
+  };
 
   const perform = async(action) => {
     if (action.type === 'add') {
@@ -119,17 +134,25 @@ export function registerRestoreNotifications(store) {
         run.again = false;
 
         const cluster = store.getters['clusterId'];
+        const loaded = !!cluster && !!store.getters['harvester/haveAll']?.(HCI.RESTORE);
+        let actions = [];
 
-        if (cluster && store.getters['harvester/haveAll']?.(HCI.RESTORE)) {
-          const actions = syncRestoreNotifications(
+        if (run.tracked && (run.tracked !== cluster || !loaded)) {
+          actions = abandonRestoreNotifications(notificationsOf(store.getters, run.tracked), store.getters['i18n/t']);
+          run.tracked = null;
+        }
+
+        if (loaded) {
+          run.tracked = cluster;
+          actions = actions.concat(syncRestoreNotifications(
             store.getters['harvester/all'](HCI.RESTORE),
             notificationsOf(store.getters, cluster),
             store.getters['i18n/t'],
             cluster
-          );
-
-          await actions.reduce((previous, action) => previous.then(() => perform(action)), Promise.resolve());
+          ));
         }
+
+        await actions.reduce((previous, action) => previous.then(() => perform(action)), Promise.resolve());
       } while (run.again);
     } finally {
       run.busy = false;
