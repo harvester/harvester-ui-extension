@@ -87,11 +87,11 @@ describe('syncRestoreNotifications', () => {
     expect(action).toStrictEqual({ type: 'update', notification: { id: 'restore/local/default/restore-vm1', progress: 60 } });
   });
 
-  it('should replace the progress with the result when the restore finishes', () => {
+  it('should settle the progress with the result when the restore finishes', () => {
     const progress = shown(restore('vm1', { progress: 90 }));
 
-    expect(syncRestoreNotifications([restore('vm1', { progress: 100, complete: true })], [progress], t, 'local')[0]).toMatchObject({ type: 'replace', notification: { level: NotificationLevel.Success } });
-    expect(syncRestoreNotifications([restore('vm1', { progress: 10, ...failed })], [progress], t, 'local')[0]).toMatchObject({ type: 'replace', notification: { level: NotificationLevel.Error, message: 'boom' } });
+    expect(syncRestoreNotifications([restore('vm1', { progress: 100, complete: true })], [progress], t, 'local')[0]).toMatchObject({ type: 'settle', notification: { level: NotificationLevel.Success } });
+    expect(syncRestoreNotifications([restore('vm1', { progress: 10, ...failed })], [progress], t, 'local')[0]).toMatchObject({ type: 'settle', notification: { level: NotificationLevel.Error, message: 'boom' } });
   });
 
   it('should leave a finished notification alone', () => {
@@ -106,11 +106,11 @@ describe('syncRestoreNotifications', () => {
     expect(syncRestoreNotifications([failedRestore], [shown(failedRestore)], t, 'local')).toStrictEqual([]);
   });
 
-  it('should replace a failed notification with the result when a retried restore completes', () => {
+  it('should settle a failed notification with the result when a retried restore completes', () => {
     const error = shown(restore('vm1', { progress: 10, ...failed }));
     const [action] = syncRestoreNotifications([restore('vm1', { progress: 100, complete: true })], [error], t, 'local');
 
-    expect(action).toMatchObject({ type: 'replace', notification: { level: NotificationLevel.Success, progress: 100 } });
+    expect(action).toMatchObject({ type: 'settle', notification: { level: NotificationLevel.Success, progress: 100 } });
   });
 
   it('should turn a failed notification back into progress when the restore is retried', () => {
@@ -217,15 +217,18 @@ describe('registerRestoreNotifications', () => {
     expect(dispatch).toHaveBeenCalledWith('notifications/add', expect.objectContaining({ id: 'restore/local/default/restore-vm1', progress: 10 }));
   });
 
-  it('should replace a stale progress notification with the result', async() => {
+  it('should settle a stale progress notification with the result', async() => {
     const stale = restoreNotification(restore('vm1', { progress: 50 }), t, 'local');
     const { store, dispatch } = fakeStore({ restores: [restore('vm1', { progress: 100, complete: true })], notifications: [stale] });
 
     registerRestoreNotifications(store);
     await flush();
 
-    expect(dispatch).toHaveBeenCalledWith('notifications/remove', stale.id);
-    expect(dispatch).toHaveBeenCalledWith('notifications/add', expect.objectContaining({ level: NotificationLevel.Success }));
+    expect(dispatch).not.toHaveBeenCalledWith('notifications/remove', stale.id);
+    expect(dispatch).toHaveBeenCalledWith('notifications/update', expect.objectContaining({
+      id: stale.id, level: NotificationLevel.Success, read: false
+    }));
+    expect(dispatch).toHaveBeenCalledWith('growl/notification', expect.objectContaining({ level: NotificationLevel.Success }), { root: true });
   });
 
   it('should only touch the notifications of the current cluster', async() => {
@@ -419,6 +422,42 @@ describe('registerRestoreNotifications with the real notification store', () => 
     expect(shown(store)).toStrictEqual([{
       id: 'restore/local/default/restore-vm1', level: NotificationLevel.Success, progress: 100
     }]);
+    expect(finish()).toStrictEqual([]);
+  });
+
+  it('should settle a finished restore in place, unread, without removing its notification', async() => {
+    const { store, growl, finish } = realStore();
+
+    registerRestoreNotifications(store);
+    await set(store, [restore('vm1', { progress: 10 }), restore('vm2', { progress: 10 })]);
+
+    const before = store.getters['notifications/all'].map(({ id }) => id);
+    const second = 'restore/local/default/restore-vm1';
+
+    await store.dispatch('notifications/markRead', second);
+    await set(store, [restore('vm1', { progress: 100, complete: true }), restore('vm2', { progress: 10 })]);
+
+    const settled = store.getters['notifications/all'];
+
+    expect(settled.map(({ id }) => id)).toStrictEqual(before);
+    expect(settled.find(({ id }) => id === second)).toMatchObject({
+      level: NotificationLevel.Success, read: false, progress: 100
+    });
+    expect(growl).toHaveBeenCalledWith(expect.objectContaining({ id: second, level: NotificationLevel.Success }));
+    expect(finish()).toStrictEqual([]);
+  });
+
+  it('should clear the progress of a notification that settles as failed', async() => {
+    const { store, finish } = realStore();
+
+    registerRestoreNotifications(store);
+    await set(store, [restore('vm1', { progress: 40 })]);
+    await set(store, [restore('vm1', { progress: 40, ...failed })]);
+
+    const [notification] = store.getters['notifications/all'];
+
+    expect(notification).toMatchObject({ level: NotificationLevel.Error, message: 'boom' });
+    expect(notification.progress).toBeUndefined();
     expect(finish()).toStrictEqual([]);
   });
 

@@ -63,7 +63,7 @@ export function syncRestoreNotifications(restores, existing, t, cluster) {
 
     if (!running) {
       if (current.level !== notification.level) {
-        actions.push({ type: 'replace', notification });
+        actions.push({ type: 'settle', notification });
       }
     } else {
       const changes = changesBetween(current, notification);
@@ -108,9 +108,11 @@ export function registerRestoreNotifications(store) {
       await store.dispatch('notifications/add', action.notification);
     } else if (action.type === 'update') {
       await store.dispatch('notifications/update', action.notification);
-    } else if (action.type === 'replace') {
-      await store.dispatch('notifications/remove', action.notification.id);
-      await store.dispatch('notifications/add', action.notification);
+    } else if (action.type === 'settle') {
+      await store.dispatch('notifications/update', {
+        progress: undefined, ...action.notification, read: false, created: new Date()
+      });
+      await store.dispatch('growl/notification', action.notification, { root: true });
     } else {
       await store.dispatch('notifications/remove', action.id);
     }
