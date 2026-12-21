@@ -173,6 +173,23 @@ describe('registerRestoreNotifications', () => {
     expect(dispatch).toHaveBeenCalledWith('harvester/findAll', { type: HCI.RESTORE });
   });
 
+  it('should load the restores when their schema shows up after the start', async() => {
+    const { store, dispatch } = fakeStore({ schema: false });
+
+    registerRestoreNotifications(store);
+    await flush();
+
+    expect(dispatch).not.toHaveBeenCalledWith('harvester/findAll', expect.anything());
+
+    const onSchema = store.watch.mock.calls[0][1];
+
+    onSchema(false);
+    onSchema(true);
+    await flush();
+
+    expect(dispatch.mock.calls.filter(([action]) => action === 'harvester/findAll')).toStrictEqual([['harvester/findAll', { type: HCI.RESTORE }]]);
+  });
+
   it('should still apply a change that arrives while a store call fails', async() => {
     const restores = [restore('vm1', { progress: 10 })];
     const { store, dispatch } = fakeStore({ restores });

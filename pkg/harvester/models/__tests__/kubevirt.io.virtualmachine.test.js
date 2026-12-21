@@ -394,6 +394,22 @@ describe('class VirtVm', () => {
       expect(progress.complete).toBe(false);
     });
 
+    it('should not show a completed restore as failed', () => {
+      const vm = restoreVm({
+        progress:   100,
+        complete:   true,
+        conditions: [{
+          type: 'InProgress', status: 'False', message: 'Operation complete'
+        }, {
+          type: 'Ready', status: 'True', message: 'Operation complete'
+        }]
+      });
+
+      expect(vm.restoreState).toBe(true);
+      expect(vm.restoreProgress.complete).toBe(true);
+      expect(vm.stateDescription).toBeFalsy();
+    });
+
     it('should not show a failed restore as restoring and should show its error', () => {
       const vm = restoreVm({
         conditions: [{
