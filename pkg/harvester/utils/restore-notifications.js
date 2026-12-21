@@ -121,7 +121,9 @@ function restoreSyncState(getters) {
     cluster
   ) : [];
 
-  return { cluster, loaded, actions };
+  return {
+    cluster, loaded, actions
+  };
 }
 
 export function registerRestoreNotifications(store) {
@@ -148,9 +150,11 @@ export function registerRestoreNotifications(store) {
 
   const syncOnce = async() => {
     const { cluster, loaded, actions } = restoreSyncState(store.getters);
-    const abandoned = run.tracked && (run.tracked !== cluster || !loaded) ?
-      abandonRestoreNotifications(notificationsOf(store.getters, run.tracked), store.getters['i18n/t']) :
-      [];
+    let abandoned = [];
+
+    if (run.tracked && (run.tracked !== cluster || !loaded)) {
+      abandoned = abandonRestoreNotifications(notificationsOf(store.getters, run.tracked), store.getters['i18n/t']);
+    }
 
     run.tracked = loaded ? cluster : null;
 
