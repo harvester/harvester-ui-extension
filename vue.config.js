@@ -20,7 +20,7 @@ module.exports = {
       ...baseConfig.devServer.client,
       webSocketURL: {
         ...baseConfig.devServer.client.webSocketURL,
-        port: devPort,
+        port: 0,
       },
     },
   },
