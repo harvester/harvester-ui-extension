@@ -12,25 +12,30 @@ function notificationId(restore, cluster) {
 export function restoreNotification(restore, t, cluster) {
   const id = notificationId(restore, cluster);
   const name = restore.spec?.target?.name;
+  const data = { name };
+  const error = restoreErrorMessage(restore);
   const progress = restore.status?.progress || 0;
 
-  if (restoreErrorMessage(restore)) {
+  if (error) {
     return {
-      id, level: NotificationLevel.Error, title: t('harvester.restore.notification.failedTitle', { name }), message: restoreErrorMessage(restore)
+      id, data, level: NotificationLevel.Error, title: t('harvester.restore.notification.failedTitle'), message: t('harvester.restore.notification.failedMessage', { name, error })
     };
   }
 
   if (restore.status?.complete) {
     return {
-      id, level: NotificationLevel.Success, title: t('harvester.restore.notification.doneTitle', { name }), message: '', progress: 100
+      id, data, level: NotificationLevel.Success, title: t('harvester.restore.notification.doneTitle'), message: t('harvester.restore.notification.doneMessage', { name }), progress: 100
     };
   }
 
+  const phase = restorePhase(restore) || t(progress ? 'harvester.restore.progress.tooltip.progress' : 'harvester.restore.progress.tooltip.starting');
+
   return {
     id,
+    data,
     level:   NotificationLevel.Task,
-    title:   t('harvester.restore.notification.title', { name }),
-    message: restorePhase(restore) || t(progress ? 'harvester.restore.progress.tooltip.progress' : 'harvester.restore.progress.tooltip.starting'),
+    title:   t('harvester.restore.notification.title'),
+    message: t('harvester.restore.notification.message', { name, phase }),
     progress
   };
 }
@@ -88,7 +93,7 @@ export function abandonRestoreNotifications(existing, t) {
       type:         'update',
       notification: {
         id:       notification.id,
-        message:  t('harvester.restore.notification.unknown'),
+        message:  t('harvester.restore.notification.unknown', { name: notification.data?.name }),
         progress: undefined
       }
     }));

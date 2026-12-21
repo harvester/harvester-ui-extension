@@ -1430,13 +1430,16 @@ harvester:
         progress: Restore in progress
         complete: Restore completed
     notification:
-      title: 'Restoring virtual machine { name }'
-      doneTitle: 'Virtual machine { name } restored'
-      failedTitle: 'Restoring virtual machine { name } failed'
+      title: Restore in progress
+      doneTitle: Restore completed
+      failedTitle: Restore failed
+      message: 'Virtual machine { name }: { phase }'
+      doneMessage: 'Virtual machine { name } has been restored.'
+      failedMessage: 'Virtual machine { name } could not be restored: { error }'
       createdMessage: 'Restore { id } has been created for { name }.'
       createdHint: Track its progress in the Notification Center.
       loadFailed: Unable to load virtual machine restores
-      unknown: Progress is not updated on this page. Go back to a Harvester page to see the latest.
+      unknown: 'Progress of virtual machine { name } is not updated on this page. Go back to a Harvester page to see the latest.'
 
   subnet:
     cidrBlock:

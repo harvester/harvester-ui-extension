@@ -6,7 +6,7 @@ import { HCI } from '../../types';
 import { registerRestoreNotifications, restoreNotification, syncRestoreNotifications } from '../restore-notifications';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-const t = (key, args) => (args ? `${ key } ${ args.name }` : key);
+const t = (key, args) => (args ? `${ key } ${ Object.values(args).join(' ') }` : key);
 
 function restore(name, status) {
   return {
@@ -27,9 +27,10 @@ describe('restoreNotification', () => {
   it('should show a restore that has no status yet as starting at 0%', () => {
     expect(restoreNotification(restore('vm1'), t, 'local')).toStrictEqual({
       id:       'restore/local/default/restore-vm1',
+      data:     { name: 'vm1' },
       level:    NotificationLevel.Task,
-      title:    'harvester.restore.notification.title vm1',
-      message:  'harvester.restore.progress.tooltip.starting',
+      title:    'harvester.restore.notification.title',
+      message:  'harvester.restore.notification.message vm1 harvester.restore.progress.tooltip.starting',
       progress: 0
     });
   });
@@ -43,21 +44,21 @@ describe('restoreNotification', () => {
     });
 
     expect(restoreNotification(running, t, 'local')).toMatchObject({
-      level: NotificationLevel.Task, message: 'Restoring volumes', progress: 40
+      level: NotificationLevel.Task, message: 'harvester.restore.notification.message vm1 Restoring volumes', progress: 40
     });
-    expect(restoreNotification(restore('vm1', { progress: 40 }), t, 'local').message).toBe('harvester.restore.progress.tooltip.progress');
+    expect(restoreNotification(restore('vm1', { progress: 40 }), t, 'local').message).toBe('harvester.restore.notification.message vm1 harvester.restore.progress.tooltip.progress');
   });
 
   it('should not treat 100% as complete until the backend says so', () => {
     expect(restoreNotification(restore('vm1', { progress: 100 }), t, 'local').level).toBe(NotificationLevel.Task);
     expect(restoreNotification(restore('vm1', { progress: 100, complete: true }), t, 'local')).toMatchObject({
-      level: NotificationLevel.Success, progress: 100, title: 'harvester.restore.notification.doneTitle vm1'
+      level: NotificationLevel.Success, progress: 100, title: 'harvester.restore.notification.doneTitle', message: 'harvester.restore.notification.doneMessage vm1'
     });
   });
 
   it('should show the error of a failed restore', () => {
     expect(restoreNotification(restore('vm1', failed), t, 'local')).toMatchObject({
-      level: NotificationLevel.Error, message: 'boom', title: 'harvester.restore.notification.failedTitle vm1'
+      level: NotificationLevel.Error, message: 'harvester.restore.notification.failedMessage vm1 boom', title: 'harvester.restore.notification.failedTitle'
     });
   });
 });
@@ -91,7 +92,7 @@ describe('syncRestoreNotifications', () => {
     const progress = shown(restore('vm1', { progress: 90 }));
 
     expect(syncRestoreNotifications([restore('vm1', { progress: 100, complete: true })], [progress], t, 'local')[0]).toMatchObject({ type: 'settle', notification: { level: NotificationLevel.Success } });
-    expect(syncRestoreNotifications([restore('vm1', { progress: 10, ...failed })], [progress], t, 'local')[0]).toMatchObject({ type: 'settle', notification: { level: NotificationLevel.Error, message: 'boom' } });
+    expect(syncRestoreNotifications([restore('vm1', { progress: 10, ...failed })], [progress], t, 'local')[0]).toMatchObject({ type: 'settle', notification: { level: NotificationLevel.Error, message: 'harvester.restore.notification.failedMessage vm1 boom' } });
   });
 
   it('should leave a finished notification alone', () => {
@@ -193,10 +194,10 @@ describe('registerRestoreNotifications', () => {
     await expect(failing).rejects.toThrow('boom');
     await following;
 
-    const added = dispatch.mock.calls.filter(([action]) => action === 'notifications/add').map(([, notification]) => notification.title);
+    const added = dispatch.mock.calls.filter(([action]) => action === 'notifications/add').map(([, notification]) => notification.message);
 
     expect(added).toHaveLength(3);
-    expect(added.some((title) => title.includes('vm2'))).toBe(true);
+    expect(added.some((message) => message.includes('vm2'))).toBe(true);
   });
 
   it('should not load the restores on a cluster without that resource', async() => {
@@ -403,7 +404,7 @@ describe('registerRestoreNotifications with the real notification store', () => 
     await set(store, [restore('vm1', { progress: 10, ...failed })]);
 
     expect(shown(store)[0].level).toBe(NotificationLevel.Error);
-    expect(growl).toHaveBeenCalledWith(expect.objectContaining({ level: NotificationLevel.Error, message: 'boom' }));
+    expect(growl).toHaveBeenCalledWith(expect.objectContaining({ level: NotificationLevel.Error, message: 'harvester.restore.notification.failedMessage vm1 boom' }));
     expect(finish()).toStrictEqual([]);
   });
 
@@ -456,7 +457,7 @@ describe('registerRestoreNotifications with the real notification store', () => 
 
     const [notification] = store.getters['notifications/all'];
 
-    expect(notification).toMatchObject({ level: NotificationLevel.Error, message: 'boom' });
+    expect(notification).toMatchObject({ level: NotificationLevel.Error, message: 'harvester.restore.notification.failedMessage vm1 boom' });
     expect(notification.progress).toBeUndefined();
     expect(finish()).toStrictEqual([]);
   });
@@ -525,12 +526,12 @@ describe('registerRestoreNotifications with the real notification store', () => 
     await flush();
 
     expect(item(store, 'vm1')).toMatchObject({
-      level: NotificationLevel.Task, message: 'harvester.restore.notification.unknown', progress: undefined
+      level: NotificationLevel.Task, message: 'harvester.restore.notification.unknown vm1', progress: undefined
     });
 
     await set(store, [restore('vm1', { progress: 60 })]);
     expect(item(store, 'vm1')).toMatchObject({ level: NotificationLevel.Task, progress: 60 });
-    expect(item(store, 'vm1').message).not.toBe('harvester.restore.notification.unknown');
+    expect(item(store, 'vm1').message).not.toBe('harvester.restore.notification.unknown vm1');
     expect(finish()).toStrictEqual([]);
   });
 
@@ -562,7 +563,7 @@ describe('registerRestoreNotifications with the real notification store', () => 
     await nextTick();
     await flush();
 
-    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.unknown', progress: undefined });
+    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.unknown vm1', progress: undefined });
     expect(finish()).toStrictEqual([]);
   });
 
