@@ -64,7 +64,7 @@ export function syncRestoreNotifications(restores, existing, t, cluster) {
     const notification = restoreNotification(restore, t, cluster);
 
     if (!running) {
-      if (current.level === NotificationLevel.Task) {
+      if (current.level !== notification.level) {
         actions.push({ type: 'replace', notification });
       }
     } else {
@@ -176,8 +176,8 @@ export function registerRestoreNotifications(store) {
       const cluster = getters['clusterId'];
       const loaded = !!cluster && !!getters['harvester/haveAll']?.(HCI.RESTORE);
       const existing = notificationsOf(getters, cluster);
-      const withProgress = new Set(existing.filter(({ level }) => level === NotificationLevel.Task).map(({ id }) => id));
-      const relevant = loaded ? getters['harvester/all'](HCI.RESTORE).filter((restore) => isRunning(restore) || withProgress.has(notificationId(restore, cluster))) : [];
+      const unsettled = new Set(existing.filter(({ level }) => level === NotificationLevel.Task || level === NotificationLevel.Error).map(({ id }) => id));
+      const relevant = loaded ? getters['harvester/all'](HCI.RESTORE).filter((restore) => isRunning(restore) || unsettled.has(notificationId(restore, cluster))) : [];
       const shown = (notification) => [notification.id, ...WATCHED_KEYS.map((key) => notification[key])];
 
       return JSON.stringify([
