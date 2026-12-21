@@ -1020,11 +1020,7 @@ export default class VirtVm extends HarvesterResource {
   get restoreState() {
     const restore = this.restoreResource;
 
-    if (!restore || restoreErrorMessage(restore)) {
-      return true;
-    }
-
-    return restore.isComplete;
+    return !restore || !isRestoreRunning(restore);
   }
 
   get actualState() {

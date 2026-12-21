@@ -1,11 +1,9 @@
 import { NotificationLevel } from '@shell/types/notifications';
 import { HCI } from '../types';
-import { restoreErrorMessage, restorePhase } from './backup';
+import { isRestoreRunning, restoreErrorMessage, restorePhase } from './backup';
 
 const PREFIX = 'restore/';
 const WATCHED_KEYS = ['level', 'title', 'message', 'progress'];
-
-const isRunning = (restore) => !restoreErrorMessage(restore) && !restore.status?.complete;
 
 function notificationId(restore, cluster) {
   return `${ PREFIX }${ cluster }/${ restore.metadata?.namespace }/${ restore.metadata?.name }`;
@@ -49,7 +47,7 @@ export function syncRestoreNotifications(restores, existing, t, cluster) {
   restores.forEach((restore) => {
     const id = notificationId(restore, cluster);
     const current = byId.get(id);
-    const running = isRunning(restore);
+    const running = isRestoreRunning(restore);
 
     present.add(id);
 
@@ -175,17 +173,14 @@ export function registerRestoreNotifications(store) {
     (_state, getters) => {
       const cluster = getters['clusterId'];
       const loaded = !!cluster && !!getters['harvester/haveAll']?.(HCI.RESTORE);
-      const existing = notificationsOf(getters, cluster);
-      const unsettled = new Set(existing.filter(({ level }) => level === NotificationLevel.Task || level === NotificationLevel.Error).map(({ id }) => id));
-      const relevant = loaded ? getters['harvester/all'](HCI.RESTORE).filter((restore) => isRunning(restore) || unsettled.has(notificationId(restore, cluster))) : [];
-      const shown = (notification) => [notification.id, ...WATCHED_KEYS.map((key) => notification[key])];
+      const actions = loaded ? syncRestoreNotifications(
+        getters['harvester/all'](HCI.RESTORE),
+        notificationsOf(getters, cluster),
+        getters['i18n/t'],
+        cluster
+      ) : [];
 
-      return JSON.stringify([
-        loaded,
-        cluster,
-        relevant.map((restore) => shown(restoreNotification(restore, getters['i18n/t'], cluster))),
-        existing.map(shown)
-      ]);
+      return JSON.stringify([loaded, cluster, actions]);
     },
     syncNow,
     { immediate: true }

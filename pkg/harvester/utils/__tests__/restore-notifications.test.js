@@ -10,8 +10,9 @@ const t = (key, args) => (args ? `${ key } ${ args.name }` : key);
 
 function restore(name, status) {
   return {
-    metadata: { namespace: 'default', name: `restore-${ name }` },
-    spec:     { target: { name } },
+    metadata:   { namespace: 'default', name: `restore-${ name }` },
+    spec:       { target: { name } },
+    isComplete: !!status?.complete,
     status
   };
 }
