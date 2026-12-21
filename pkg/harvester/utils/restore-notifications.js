@@ -101,9 +101,7 @@ function notificationsOf(getters, cluster) {
 }
 
 export function registerRestoreNotifications(store) {
-  const run = {
-    busy: false, again: false, tracked: null
-  };
+  const run = { queue: Promise.resolve(), tracked: null };
 
   const perform = async(action) => {
     if (action.type === 'add') {
@@ -118,43 +116,35 @@ export function registerRestoreNotifications(store) {
     }
   };
 
-  const syncNow = async() => {
-    if (run.busy) {
-      run.again = true;
+  const syncOnce = async() => {
+    const cluster = store.getters['clusterId'];
+    const loaded = !!cluster && !!store.getters['harvester/haveAll']?.(HCI.RESTORE);
+    let actions = [];
 
-      return;
+    if (run.tracked && (run.tracked !== cluster || !loaded)) {
+      actions = abandonRestoreNotifications(notificationsOf(store.getters, run.tracked), store.getters['i18n/t']);
+      run.tracked = null;
     }
 
-    run.busy = true;
-
-    try {
-      do {
-        run.again = false;
-
-        const cluster = store.getters['clusterId'];
-        const loaded = !!cluster && !!store.getters['harvester/haveAll']?.(HCI.RESTORE);
-        let actions = [];
-
-        if (run.tracked && (run.tracked !== cluster || !loaded)) {
-          actions = abandonRestoreNotifications(notificationsOf(store.getters, run.tracked), store.getters['i18n/t']);
-          run.tracked = null;
-        }
-
-        if (loaded) {
-          run.tracked = cluster;
-          actions = actions.concat(syncRestoreNotifications(
-            store.getters['harvester/all'](HCI.RESTORE),
-            notificationsOf(store.getters, cluster),
-            store.getters['i18n/t'],
-            cluster
-          ));
-        }
-
-        await actions.reduce((previous, action) => previous.then(() => perform(action)), Promise.resolve());
-      } while (run.again);
-    } finally {
-      run.busy = false;
+    if (loaded) {
+      run.tracked = cluster;
+      actions = actions.concat(syncRestoreNotifications(
+        store.getters['harvester/all'](HCI.RESTORE),
+        notificationsOf(store.getters, cluster),
+        store.getters['i18n/t'],
+        cluster
+      ));
     }
+
+    for (const action of actions) {
+      await perform(action);
+    }
+  };
+
+  const syncNow = () => {
+    run.queue = run.queue.catch(() => {}).then(syncOnce);
+
+    return run.queue;
   };
 
   store.watch(

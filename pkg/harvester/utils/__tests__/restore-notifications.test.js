@@ -172,6 +172,33 @@ describe('registerRestoreNotifications', () => {
     expect(dispatch).toHaveBeenCalledWith('harvester/findAll', { type: HCI.RESTORE });
   });
 
+  it('should still apply a change that arrives while a store call fails', async() => {
+    const restores = [restore('vm1', { progress: 10 })];
+    const { store, dispatch } = fakeStore({ restores });
+    const callbacks = [];
+
+    jest.spyOn(store, 'watch').mockImplementation((getter, callback) => callbacks.push(callback));
+    dispatch.mockImplementationOnce(() => Promise.reject(new Error('boom')));
+
+    registerRestoreNotifications(store);
+
+    const syncNow = callbacks[1];
+
+    const failing = syncNow();
+
+    restores.push(restore('vm2', { progress: 10 }));
+
+    const following = syncNow();
+
+    await expect(failing).rejects.toThrow('boom');
+    await following;
+
+    const added = dispatch.mock.calls.filter(([action]) => action === 'notifications/add').map(([, notification]) => notification.title);
+
+    expect(added).toHaveLength(3);
+    expect(added.some((title) => title.includes('vm2'))).toBe(true);
+  });
+
   it('should not load the restores on a cluster without that resource', async() => {
     const { store, dispatch } = fakeStore({ schema: false });
 
