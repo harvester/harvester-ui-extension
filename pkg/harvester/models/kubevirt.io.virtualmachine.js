@@ -966,14 +966,21 @@ export default class VirtVm extends HarvesterResource {
 
   get restoreOfThisVM() {
     const restores = this.$getters['all'](HCI.RESTORE) || [];
-    const mine = restores.filter((r) => {
-      return r.metadata?.namespace === this.metadata?.namespace &&
-        r.spec?.target?.name === this.metadata?.name &&
-        !r.spec?.newVM &&
-        isRestoreRunning(r);
-    });
 
-    return mine.sort((a, b) => (b.metadata?.creationTimestamp || '').localeCompare(a.metadata?.creationTimestamp || ''))[0];
+    return restores.reduce((latest, restore) => {
+      const isMine = restore.metadata?.namespace === this.metadata?.namespace &&
+        restore.spec?.target?.name === this.metadata?.name &&
+        !restore.spec?.newVM &&
+        isRestoreRunning(restore);
+
+      if (!isMine) {
+        return latest;
+      }
+
+      const isNewer = (restore.metadata?.creationTimestamp || '') > (latest?.metadata?.creationTimestamp || '');
+
+      return !latest || isNewer ? restore : latest;
+    }, undefined);
   }
 
   get restoreResource() {

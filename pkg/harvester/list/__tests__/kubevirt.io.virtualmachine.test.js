@@ -167,6 +167,7 @@ describe('list: kubevirt.io.virtualmachine', () => {
             { metadata: { namespace: 'default' }, spec: { target: { name: 'a' }, virtualMachineBackupName: 'backup-a' } },
             { metadata: { namespace: 'default' }, spec: { target: { name: 'not-on-the-page' }, virtualMachineBackupName: 'backup-other' } },
             { metadata: { namespace: 'elsewhere' }, spec: { target: { name: 'a' }, virtualMachineBackupName: 'backup-elsewhere' } },
+            { metadata: { namespace: 'default' }, spec: { virtualMachineBackupName: 'backup-without-target' } },
           ],
           [HCI.VMI]: [{ metadata: { name: 'a', uid: 'uid-a' } }, { metadata: { name: 'b', uid: 'uid-b' } }],
         }
