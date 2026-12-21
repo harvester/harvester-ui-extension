@@ -208,8 +208,14 @@ describe('registerRestoreNotifications', () => {
 
     const following = syncNow();
 
-    await expect(failing).rejects.toThrow('boom');
+    await failing;
     await following;
+
+    expect(dispatch).toHaveBeenCalledWith(
+      'growl/fromError',
+      { title: 'harvester.restore.notification.syncFailed', err: new Error('boom') },
+      { root: true }
+    );
 
     const added = dispatch.mock.calls.filter(([action]) => action === 'notifications/add').map(([, notification]) => notification.message);
 
