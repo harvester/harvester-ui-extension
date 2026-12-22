@@ -1365,8 +1365,8 @@ harvester:
       tip: The interval for the backup target to sync data to [[Harvester]] cluster. Set to 0 to disable refresh mechanism.
     backupTargetTip: The endpoint used to access the backupstore. NFS and S3 are supported.
     thirdPartyBackup:
-      label: Enable Restic and Kopia Backups
-      tooltip: Allows Restic and Kopia virtual machine backups to this S3 target. Native backups and snapshots are not affected.
+      label: Enable third-party volume backup and restore
+      tooltip: Allows third-party volume backups and restores on this S3 target. Restic and Kopia are the available backup engines. Native backups and snapshots are not affected.
       password:
         label: Repository Password
         tip: Restic and Kopia encrypt their backups with this password. Enter it every time you save this setting. It can't be changed for an existing repository, so keep a copy.
@@ -1429,6 +1429,18 @@ harvester:
         starting: Restore initiating
         progress: Restore in progress
         complete: Restore completed
+    notification:
+      title: Restore in progress
+      doneTitle: Restore completed
+      failedTitle: Restore failed
+      message: 'Virtual machine { name }: { phase }'
+      doneMessage: 'Virtual machine { name } has been restored.'
+      failedMessage: 'Virtual machine { name } could not be restored: { error }'
+      createdMessage: 'Restore { id } has been created for { name }.'
+      createdHint: Track its progress in the Notification Center.
+      loadFailed: Unable to load virtual machine restores
+      syncFailed: Unable to update virtual machine restore notifications
+      unknown: 'Progress of virtual machine { name } on the [[Harvester]] cluster { cluster } is not updated. Open that cluster to see the latest.'
 
   subnet:
     cidrBlock:
@@ -2893,7 +2905,7 @@ advancedSettings:
     'harv-rancher-cluster': 'Configure Rancher cluster integration settings for guest cluster management.'
     'harv-max-hotplug-ratio': 'The ratio for kubevirt to limit the maximum CPU and memory that can be hotplugged to a VM. The value could be an integer between 1 and 20, default to 4.'
     'harv-kubevirt-migration': 'Configure cluster-wide KubeVirt live migration parameters.'
-    'harv-third-party-backup-config': 'Configure the resources and concurrency of Restic and Kopia virtual machine backup jobs.'
+    'harv-third-party-backup-config': 'Configure the resources and concurrency of third-party volume backup and restore jobs.'
     'harv-instance-manager-resources': 'Configure resource percentage reservations for Longhorn instance manager V1 and V2. Valid instance manager CPU range between 0 - 40.'
     'harv-cluster-pod-security-standard': 'Enforce Kubernetes Pod Security Standards (PSS) at the cluster level.'
     'harv-maintenance-mode-drain-timeout': 'Maintenance mode drain timeout in minutes. Use 0 to disable the timeout.'
