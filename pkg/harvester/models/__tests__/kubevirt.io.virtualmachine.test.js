@@ -305,6 +305,122 @@ describe('class VirtVm', () => {
       lists[HCI.RESTORE][0].isComplete = true;
       expect(vm.restoreState).toBe(true);
     });
+
+    describe('when the annotation still points to an older restore', () => {
+      const restore = (name, extra = {}) => ({
+        id:       `ns1/${ name }`,
+        metadata: { namespace: 'ns1', name },
+        spec:     {
+          target: { name: 'vm1' }, virtualMachineBackupNamespace: 'ns1', virtualMachineBackupName: 'b1'
+        },
+        ...extra
+      });
+      const failed = {
+        conditions: [{
+          type: 'InProgress', status: 'False', reason: 'Error', message: 'boom'
+        }]
+      };
+      const vmWith = (restores) => createVm({
+        vm: {
+          metadata: {
+            namespace: 'ns1', name: 'vm1', annotations: { 'restore.harvesterhci.io/name': 'old' }
+          }
+        },
+        restores,
+      }).vm;
+
+      it('should follow the running restore of the VM instead of the completed one', () => {
+        const vm = vmWith([restore('old', { isComplete: true }), restore('current', { isComplete: false })]);
+
+        expect(vm.restoreResource.id).toBe('ns1/current');
+        expect(vm.restoreState).toBe(false);
+      });
+
+      it('should follow the running restore instead of a failed one', () => {
+        const vm = vmWith([
+          restore('old', { isComplete: false, status: failed }),
+          restore('current', { isComplete: false })
+        ]);
+
+        expect(vm.restoreResource.id).toBe('ns1/current');
+      });
+
+      it('should keep the annotated restore when no other restore is running', () => {
+        const vm = vmWith([restore('old', { isComplete: true })]);
+
+        expect(vm.restoreResource.id).toBe('ns1/old');
+        expect(vm.restoreState).toBe(true);
+      });
+    });
+  });
+
+  describe('restoreProgress', () => {
+    const restoreVm = (status) => createVm({
+      vm: {
+        metadata: {
+          namespace: 'ns1', name: 'vm1', annotations: { 'restore.harvesterhci.io/name': 'r1' }
+        }
+      },
+      restores: [{
+        id: 'ns1/r1', isComplete: !!status?.complete, spec: {}, status
+      }],
+    }).vm;
+
+    it('should not mark a restore at 100% as complete until the backend does', () => {
+      const progress = restoreVm({
+        progress: 100, complete: false, restores: [{ volumeName: 'v1' }]
+      }).restoreProgress;
+
+      expect(progress.percentage).toBe(100);
+      expect(progress.complete).toBe(false);
+      expect(progress.details.volumes).toHaveLength(1);
+    });
+
+    it('should mark a restore as complete from status.complete', () => {
+      expect(restoreVm({ progress: 100, complete: true }).restoreProgress.complete).toBe(true);
+    });
+
+    it('should start at 0% while the restore is preparing', () => {
+      const progress = restoreVm({}).restoreProgress;
+
+      expect(progress.percentage).toBe(0);
+      expect(progress.complete).toBe(false);
+    });
+
+    it('should start at 0% while the restore has no status yet', () => {
+      const progress = restoreVm(undefined).restoreProgress;
+
+      expect(progress.percentage).toBe(0);
+      expect(progress.complete).toBe(false);
+    });
+
+    it('should not show a completed restore as failed', () => {
+      const vm = restoreVm({
+        progress:   100,
+        complete:   true,
+        conditions: [{
+          type: 'InProgress', status: 'False', message: 'Operation complete'
+        }, {
+          type: 'Ready', status: 'True', message: 'Operation complete'
+        }]
+      });
+
+      expect(vm.restoreState).toBe(true);
+      expect(vm.restoreProgress.complete).toBe(true);
+      expect(vm.stateDescription).toBeFalsy();
+    });
+
+    it('should not show a failed restore as restoring and should show its error', () => {
+      const vm = restoreVm({
+        conditions: [{
+          type: 'InProgress', status: 'False', reason: 'Error', message: 'boom'
+        }]
+      });
+
+      expect(vm.restoreState).toBe(true);
+      expect(vm.restoreProgress).toStrictEqual({});
+      expect(vm.stateDescription).toBe('boom');
+    });
   });
 
   describe('encryptedVolumeType', () => {
