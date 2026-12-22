@@ -40,12 +40,11 @@ import { HCI_ALLOWED_SETTINGS, HCI_SINGLE_CLUSTER_ALLOWED_SETTING } from '../../
  * and a page size of 1: the `count` of the response is the number of matches
  * (see `fetchFilteredCounts` in actions.ts).
  *
- * The queries rely on the filtering of Harvester's API, which does not use
- * Steve's SQL cache: `filter=a.b=c` matches when the field contains the value,
+ * The queries rely on the filtering of Harvester's API without Steve's SQL
+ * cache: `filter=a.b=c` matches when the field contains the value,
  * `filter=a.b!=` when the field is not set, and a list field matches when any
- * of its items matches. Rewrite them when Harvester's API moves to the SQL
- * cache: it only filters on indexed fields, and it ignores `labelSelector`
- * without an error, so these counts would silently become the totals.
+ * of its items matches. When the API is served from the SQL cache, the queries
+ * in SQL_CACHE_FILTERED_COUNTS replace the ones it can't answer.
  */
 export const SERVER_FILTERED_COUNTS: Record<string, Record<string, string>> = {
   // VM backups and VM snapshots are both VirtualMachineBackup resources
@@ -64,6 +63,37 @@ export const SERVER_FILTERED_COUNTS: Record<string, Record<string, string>> = {
   // Not a nav item: the golden image volumes that the list of Volumes also hides, see `volumeCount`
   [DATA_VOLUME]:            { filter: 'metadata.ownerReferences.kind=VirtualMachineImage' },
 };
+
+/**
+ * The queries of SERVER_FILTERED_COUNTS that differ when Harvester's API is
+ * served from Steve's SQL cache (see `isServedFromSQLCache`). The cache only
+ * filters on indexed fields, such as the id, the labels and the list columns
+ * (`metadata.fields[N]`), and answers anything else with HTTP 422. `=` is an
+ * exact match, `~` a partial one, and `labelSelector` is ignored without an error.
+ *
+ * Volume snapshots and volumes keep their queries, and storage classes filter on
+ * `parameters.backingImage`: the cache doesn't index these fields yet, so these
+ * counts stay empty until Harvester does.
+ */
+const SQL_CACHE_FILTERED_COUNTS: Record<string, (schema: any) => Record<string, string> | null> = {
+  // The TYPE column is `spec.type`
+  [HCI.BACKUP]:             (schema) => columnFilter(schema, 'TYPE', `!=${ BACKUP_TYPE.SNAPSHOT }`),
+  [HCI.VM_SNAPSHOT]:        (schema) => columnFilter(schema, 'TYPE', `=${ BACKUP_TYPE.SNAPSHOT }`),
+  [HCI.STORAGE]:            () => ({ filter: 'parameters.backingImage=""' }),
+  [HCI.CLOUD_TEMPLATE]:     () => ({ filter: `metadata.labels[${ HCI_ANNOTATIONS.CLOUD_INIT }]` }),
+  // The storage network's annotation isn't indexed, but Harvester always creates it with this namespace and name prefix
+  [HCI.NETWORK_ATTACHMENT]: () => ({ filter: 'id!~harvester-system/storagenetwork-' }),
+};
+
+/**
+ * A filter on the list column `name` of `schema`, which the SQL cache indexes as
+ * `metadata.fields[N]`. `null` if the schema has no such column.
+ */
+function columnFilter(schema: any, name: string, condition: string): Record<string, string> | null {
+  const field = schema?.attributes?.columns?.find((col: any) => col.name === name)?.field;
+
+  return field ? { filter: `${ field.replace(/^\$\./, '') }${ condition }` } : null;
+}
 
 /**
  * Nav items whose list view lists the resources of all namespaces whatever the
@@ -109,7 +139,8 @@ export function isFilteredByNamespace(name: string, schema: any): boolean {
  * The request for the count of a nav item in SERVER_FILTERED_COUNTS:
  * - `{ url }` to request it,
  * - `{ count: 0 }` if nothing can match (no namespace selected),
- * - `null` if the resource type is unknown or cannot be listed.
+ * - `null` if the resource type is unknown or cannot be listed, or the query
+ *   can't be built.
  */
 export function filteredCountRequest(getters: any, rootGetters: any, name: string): { url?: string, count?: number } | null {
   const schema = getters.schemaFor(name);
@@ -118,7 +149,14 @@ export function filteredCountRequest(getters: any, rootGetters: any, name: strin
     return null;
   }
 
-  const params: Record<string, string> = { ...SERVER_FILTERED_COUNTS[name], pagesize: '1' };
+  const sqlCacheQuery = isServedFromSQLCache(getters) ? SQL_CACHE_FILTERED_COUNTS[name] : undefined;
+  const query = sqlCacheQuery ? sqlCacheQuery(schema) : SERVER_FILTERED_COUNTS[name];
+
+  if (!query) {
+    return null;
+  }
+
+  const params: Record<string, string> = { ...query, pagesize: '1' };
 
   if (isFilteredByNamespace(name, schema)) {
     const namespaces = countedNamespaces(rootGetters);
@@ -229,19 +267,28 @@ function resourceCount(state: any, rootGetters: any, getters: any, typeObj: any)
 }
 
 /**
+ * Whether this cluster's Harvester API is served from Steve's SQL cache. That
+ * API lists the printer columns of a CRD as `metadata.fields[N]`, the API
+ * without it as the field itself. A built-in type can't tell, as both APIs list
+ * its columns as `metadata.fields[N]`. The server version can't either: it can
+ * be missing or not semver, and the cache can be turned off.
+ */
+function isServedFromSQLCache(getters: any): boolean {
+  const columns = getters.schemaFor(HCI.VM)?.attributes?.columns || [];
+
+  return columns.some((col: any) => col.field?.startsWith('$.metadata.fields['));
+}
+
+/**
  * Whether this cluster's API can page the VM list. Only an API served from
- * Steve's SQL cache can filter it, and that API lists the printer columns of a
- * CRD as `metadata.fields[N]`. The server version alone can't tell, as it can
- * be missing or not semver.
+ * Steve's SQL cache can filter it.
  */
 function canPaginateVMs(getters: any, rootGetters: any): boolean {
   if (!rootGetters['harvester-common/getFeatureEnabled']?.('vmListPagination')) {
     return false;
   }
 
-  const columns = getters.schemaFor(HCI.VM)?.attributes?.columns || [];
-
-  return columns.some((col: any) => col.field?.startsWith('$.metadata.fields['));
+  return isServedFromSQLCache(getters);
 }
 
 /**
