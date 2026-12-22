@@ -179,16 +179,25 @@ export default {
    * (all of them by default), see getters.ts. Responses of an outdated request
    * of a nav item (e.g. before a namespace filter change, or of the previous
    * cluster) are ignored.
+   *
+   * A query the API rejects with HTTP 422, like a filter on a field that
+   * Steve's SQL cache doesn't index, is not sent again until the next cluster
+   * load, which picks up an API that can answer it.
    */
   async fetchFilteredCounts({
     state, commit, dispatch, getters, rootGetters
   }: any, names: string[] = Object.keys(SERVER_FILTERED_COUNTS)) {
     await Promise.all(names.map(async(name: string) => {
+      if (state.rejectedFilteredCounts?.[name]) {
+        return;
+      }
+
       commit('filteredCountRequested', name);
 
       const requestId = state.filteredCountRequests[name];
       const request = filteredCountRequest(getters, rootGetters, name);
       let count = request?.count ?? null;
+      let rejected = false;
 
       if (request?.url) {
         try {
@@ -197,13 +206,18 @@ export default {
           // Steve leaves out `count` when nothing matches. Harvester v1.3 ignores the query and
           // sends all resources without a `count`, which says nothing about the subset.
           count = res?.count ?? (res?.data?.length ? null : 0);
-        } catch (e) {
+        } catch (e: any) {
           count = null;
+          rejected = e?._status === 422;
         }
       }
 
       if (state.filteredCountRequests[name] === requestId) {
         commit('setFilteredCount', { name, count });
+
+        if (rejected) {
+          commit('filteredCountRejected', name);
+        }
       }
     }));
   },

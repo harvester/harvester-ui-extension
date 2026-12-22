@@ -91,6 +91,8 @@ const FEATURE_FLAGS = {
     'vmListPagination',
     'kubeovnBgp',
     'thirdPartyVMBackup',
+    'vpcEgressGateway',
+    'staticHugepages',
   ],
 };
 
