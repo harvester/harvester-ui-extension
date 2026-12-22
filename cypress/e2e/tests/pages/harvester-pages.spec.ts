@@ -14,7 +14,8 @@ describe('Harvester pages', { tags: ['@navigation'] }, () => {
 
     dashboard.goTo();
     dashboard.waitForPage();
-    dashboard.title().should('contain.text', 'Harvester Cluster');
+    // A Prime Harvester goes by its product name
+    dashboard.title().invoke('text').should('match', /(Harvester|SUSE Virtualization) Cluster/);
     dashboard.resourceGauges().should('have.length.greaterThan', 0);
   });
 

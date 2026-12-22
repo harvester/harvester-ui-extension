@@ -13,6 +13,9 @@ if (isRecording()) {
   Cypress.on('window:before:load', trackApiRequests);
   afterEach(waitForApiIdle);
   after(logoutOfRecordedHarvester);
+  // A screenshot holds the page's timers back by default. axios can't cancel its progress timer then, and
+  // fails when the timer runs with nothing to report, which only happens with slow, live responses
+  Cypress.Screenshot.defaults({ disableTimersAndAnimations: false });
 } else {
   Cypress.on('window:before:load', quietSubscribeSockets);
 }
