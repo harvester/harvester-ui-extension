@@ -24,16 +24,23 @@ function mountOptions({ featureEnabled = true, hugepages = 0 } = {}) {
   });
 }
 
-function mockFetch(spec) {
+function mockFetch(spec, reject = false) {
   return {
+    t:      (key, args) => (args ? `${ key } ${ JSON.stringify(args) }` : key),
     $store: {
       getters:  { currentProduct: { inStore: 'harvester' } },
       dispatch: jest.fn().mockResolvedValue({
         find() {
-          return { spec };
+          return {
+            spec,
+            save() {
+              // eslint-disable-next-line prefer-promise-reject-errors
+              return reject ? Promise.reject({ type: 'error' }) : Promise.resolve();
+            },
+          };
         }
       })
-    }
+    },
   };
 }
 
@@ -75,5 +82,45 @@ describe('component: HarvesterHugepages', () => {
     const wrapper = mountOptions({ hugepages: 1024 });
 
     expect(wrapper.findComponent(LabeledInput).props().label).toBe('harvester.host.hugepages.static.hugepages {"total":"2048Mi"}');
+  });
+
+  it('spec and originSpec should be distinct clones of the original hugepages spec', async() => {
+    const hugepages = mockFetch({ static: { hugepages: 1024 } });
+
+    await HarvesterHugepages.fetch.call(hugepages);
+    // The cloning of these values is what ensures Cancel correctly
+    // discards unsaved changes.
+    expect(hugepages.spec).toStrictEqual(hugepages.hugepages.spec);
+    expect(hugepages.spec).not.toBe(hugepages.hugepages.spec);
+    expect(hugepages.originSpec).toStrictEqual(hugepages.hugepages.spec);
+    expect(hugepages.originSpec).not.toBe(hugepages.hugepages.spec);
+    expect(hugepages.originSpec).not.toBe(hugepages.spec);
+  });
+
+  it('successful save should result in updated hugepages value', async() => {
+    const hugepages = mockFetch({ static: { hugepages: 1024 } });
+
+    await HarvesterHugepages.fetch.call(hugepages);
+
+    hugepages.spec.static.hugepages = 2048;
+    await HarvesterHugepages.methods.saveHugepages.call(hugepages);
+    expect(hugepages.originSpec.static.hugepages).toBe(1024);
+    expect(hugepages.hugepages.spec.static.hugepages).toBe(2048);
+  });
+
+  it('rejected save should keep previous hugepage count', async() => {
+    const hugepages = mockFetch({ static: { hugepages: 1024 } }, true);
+
+    await HarvesterHugepages.fetch.call(hugepages);
+
+    hugepages.spec.static.hugepages = 2048;
+    try {
+      await HarvesterHugepages.methods.saveHugepages.call(hugepages);
+    } catch (e) {
+      // eslint-disable-next-line jest/no-conditional-expect
+      expect(e.message).toBe('saveHugepages error');
+    }
+    expect(hugepages.originSpec.static.hugepages).toBe(1024);
+    expect(hugepages.hugepages.spec.static.hugepages).toBe(1024);
   });
 });
