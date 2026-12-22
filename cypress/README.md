@@ -50,11 +50,11 @@ The clean-up keeps only API responses, drops headers and cookies, redacts Secret
 - `SCRUB_RENAME="alice:keypair-1,..."` renames resources whose names give away people or internal systems, everywhere they appear
 - `SCRUB_CHECK="name1,name2"` lists more strings that must not appear
 
-If Cypress can't run on your machine, run the recording in the Cypress image, which has the same Cypress version:
+If Cypress can't run on your machine, run the recording in Cypress's base image, which has the Node version this repo uses. `yarn install` brings Cypress:
 
 ```bash
 docker run --rm -e HARVESTER_IP -e HARVESTER_PASSWORD -e RANCHER_URL -e RANCHER_PASSWORD -e HARVESTER_CLUSTER \
-  -v "$PWD":/src:ro -v "$PWD/cypress/recordings":/out --entrypoint bash cypress/included:16.5.1 -c '
+  -v "$PWD":/src:ro -v "$PWD/cypress/recordings":/out --entrypoint bash cypress/base:24.22.1 -c '
     mkdir /work && tar -C /src --exclude=./node_modules --exclude=./.git -cf - . | tar -C /work -xf - &&
-    cd /work && CYPRESS_INSTALL_BINARY=0 yarn install --frozen-lockfile && yarn e2e:record; cp cypress/recordings/*.har cypress/recordings/*.json /out/'
+    cd /work && yarn install --frozen-lockfile && yarn e2e:record; cp cypress/recordings/*.har cypress/recordings/*.json /out/'
 ```
