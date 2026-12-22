@@ -15,10 +15,10 @@ function notificationId(restore, cluster) {
   return `${ PREFIX }${ cluster }/${ restore.metadata?.namespace }/${ restore.metadata?.name }`;
 }
 
-export function restoreNotification(restore, t, cluster) {
+export function restoreNotification(restore, t, cluster, clusterName) {
   const id = notificationId(restore, cluster);
   const name = restore.spec?.target?.name;
-  const data = { name };
+  const data = { name, cluster: clusterName || cluster };
   const error = restoreErrorMessage(restore);
   const progress = restore.status?.progress || 0;
 
@@ -50,7 +50,7 @@ function changesBetween(current, notification) {
   return Object.fromEntries(WATCHED_KEYS.filter((key) => current[key] !== notification[key]).map((key) => [key, notification[key]]));
 }
 
-export function syncRestoreNotifications(restores, existing, t, cluster) {
+export function syncRestoreNotifications(restores, existing, t, cluster, clusterName) {
   const actions = [];
   const byId = new Map(existing.map((notification) => [notification.id, notification]));
   const present = new Set();
@@ -64,13 +64,13 @@ export function syncRestoreNotifications(restores, existing, t, cluster) {
 
     if (!current) {
       if (running) {
-        actions.push({ type: ACTION.ADD, notification: restoreNotification(restore, t, cluster) });
+        actions.push({ type: ACTION.ADD, notification: restoreNotification(restore, t, cluster, clusterName) });
       }
 
       return;
     }
 
-    const notification = restoreNotification(restore, t, cluster);
+    const notification = restoreNotification(restore, t, cluster, clusterName);
 
     if (!running) {
       if (current.level !== notification.level) {
@@ -99,16 +99,27 @@ export function abandonRestoreNotifications(existing, t) {
       type:         ACTION.UPDATE,
       notification: {
         id:       notification.id,
-        message:  t('harvester.restore.notification.unknown', { name: notification.data?.name }),
+        message:  t('harvester.restore.notification.unknown', { name: notification.data?.name, cluster: notification.data?.cluster }),
         progress: undefined
       }
-    }));
+    }))
+    .filter(({ notification }) => {
+      const current = existing.find((item) => item.id === notification.id);
+
+      return current.message !== notification.message || current.progress !== undefined;
+    });
 }
 
 function notificationsOf(getters, cluster) {
   const prefix = `${ PREFIX }${ cluster }/`;
 
   return getters['notifications/all'].filter((notification) => notification.id?.startsWith(prefix));
+}
+
+function foreignNotifications(getters, cluster) {
+  const own = cluster ? `${ PREFIX }${ cluster }/` : null;
+
+  return getters['notifications/all'].filter((notification) => notification.id?.startsWith(PREFIX) && !(own && notification.id.startsWith(own)));
 }
 
 function restoreSyncState(getters) {
@@ -118,7 +129,8 @@ function restoreSyncState(getters) {
     getters['harvester/all'](HCI.RESTORE),
     notificationsOf(getters, cluster),
     getters['i18n/t'],
-    cluster
+    cluster,
+    getters['currentCluster']?.nameDisplay
   ) : [];
 
   return {
@@ -150,11 +162,9 @@ export function registerRestoreNotifications(store) {
 
   const syncOnce = async() => {
     const { cluster, loaded, actions } = restoreSyncState(store.getters);
-    let abandoned = [];
-
-    if (run.tracked && (run.tracked !== cluster || !loaded)) {
-      abandoned = abandonRestoreNotifications(notificationsOf(store.getters, run.tracked), store.getters['i18n/t']);
-    }
+    const emptied = run.tracked && run.tracked === cluster && !loaded ? notificationsOf(store.getters, cluster) : [];
+    const stale = foreignNotifications(store.getters, cluster).concat(emptied);
+    const abandoned = abandonRestoreNotifications(stale, store.getters['i18n/t']);
 
     run.tracked = loaded ? cluster : null;
 

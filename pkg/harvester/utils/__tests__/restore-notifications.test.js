@@ -27,7 +27,7 @@ describe('restoreNotification', () => {
   it('should show a restore that has no status yet as starting at 0%', () => {
     expect(restoreNotification(restore('vm1'), t, 'local')).toStrictEqual({
       id:       'restore/local/default/restore-vm1',
-      data:     { name: 'vm1' },
+      data:     { name: 'vm1', cluster: 'local' },
       level:    NotificationLevel.Task,
       title:    'harvester.restore.notification.title',
       message:  'harvester.restore.notification.message vm1 harvester.restore.progress.tooltip.starting',
@@ -549,12 +549,12 @@ describe('registerRestoreNotifications with the real notification store', () => 
     await flush();
 
     expect(item(store, 'vm1')).toMatchObject({
-      level: NotificationLevel.Task, message: 'harvester.restore.notification.unknown vm1', progress: undefined
+      level: NotificationLevel.Task, message: 'harvester.restore.notification.unknown vm1 local', progress: undefined
     });
 
     await set(store, [restore('vm1', { progress: 60 })]);
     expect(item(store, 'vm1')).toMatchObject({ level: NotificationLevel.Task, progress: 60 });
-    expect(item(store, 'vm1').message).not.toBe('harvester.restore.notification.unknown vm1');
+    expect(item(store, 'vm1').message).not.toBe('harvester.restore.notification.unknown vm1 local');
     expect(finish()).toStrictEqual([]);
   });
 
@@ -586,7 +586,28 @@ describe('registerRestoreNotifications with the real notification store', () => 
     await nextTick();
     await flush();
 
-    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.unknown vm1', progress: undefined });
+    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.unknown vm1 local', progress: undefined });
+    expect(finish()).toStrictEqual([]);
+  });
+
+  it('should mark a progress notification of a cluster that is not open as unknown when starting outside a cluster', async() => {
+    const { store, finish } = realStore([restoreNotification(restore('vm1', { progress: 30 }), t, 'local')], false);
+
+    store.commit('setCluster', null);
+    registerRestoreNotifications(store);
+    await flush();
+
+    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.unknown vm1 local', progress: undefined });
+    expect(finish()).toStrictEqual([]);
+  });
+
+  it('should keep the progress of the open cluster while its restores are still loading after a reload', async() => {
+    const { store, finish } = realStore([restoreNotification(restore('vm1', { progress: 50 }), t, 'local')], false);
+
+    registerRestoreNotifications(store);
+    await flush();
+
+    expect(item(store, 'vm1')).toMatchObject({ message: 'harvester.restore.notification.message vm1 harvester.restore.progress.tooltip.progress', progress: 50 });
     expect(finish()).toStrictEqual([]);
   });
 

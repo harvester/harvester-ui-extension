@@ -1440,7 +1440,7 @@ harvester:
       createdHint: Track its progress in the Notification Center.
       loadFailed: Unable to load virtual machine restores
       syncFailed: Unable to update virtual machine restore notifications
-      unknown: 'Progress of virtual machine { name } is not updated on this page. Go back to a Harvester page to see the latest.'
+      unknown: 'Progress of virtual machine { name } on the [[Harvester]] cluster { cluster } is not updated. Open that cluster to see the latest.'
 
   subnet:
     cidrBlock:
