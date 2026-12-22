@@ -161,10 +161,14 @@ describe('scrubHar', () => {
       expect(local).toBe('127.0.0.1');
     });
 
-    it('removes last-applied annotations and managedFields', () => {
+    it('removes copies of the applied object and managedFields', () => {
+      const annotations = {
+        'kubectl.kubernetes.io/last-applied-configuration': '{}', 'objectset.rio.cattle.io/applied': 'H4sI', b: 'c'
+      };
+
       expect(scrubOne({
         metadata: {
-          name: 'a', annotations: { 'kubectl.kubernetes.io/last-applied-configuration': '{}', b: 'c' }, managedFields: [{}]
+          name: 'a', annotations, managedFields: [{}]
         }
       }).metadata)
         .toStrictEqual({ name: 'a', annotations: { b: 'c' } });

@@ -13,8 +13,8 @@
  * - drops personal preferences (saved views, dashboards) and the install's id
  * - redacts Secret data, password/token-like fields and settings (also in JSON or YAML kept as a string),
  *   PEM blocks, SSH keys, e-mail addresses and Rancher import URLs, maps every IP address to
- *   documentation ranges and the backend's and internal host names to example.com, and removes last-applied
- *   annotations and managedFields
+ *   documentation ranges and the backend's and internal host names to example.com, and removes managedFields
+ *   and the annotations with a copy of the applied object
  * - renames resources whose names give away people or internal systems, everywhere they appear (names, ids,
  *   links, references)
  * - reports anything that still looks sensitive, for the caller to refuse
@@ -60,6 +60,8 @@ const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 // Addresses that identify nothing: loopback, "any", netmasks and the documentation ranges IPs are mapped to
 const KEEP_IP = /^(127\.0\.0\.1|0\.0\.0\.0|255\.\d+\.\d+\.\d+|198\.51\.100\.\d+|203\.0\.113\.\d+|192\.0\.2\.\d+)$/;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+
+const APPLIED_COPY = /last-applied|objectset\.rio\.cattle\.io\/applied/;
 
 const typeOf = (obj) => (obj?.type || obj?.kind || '').toString().toLowerCase();
 // Not localeCompare: its order depends on the machine's locale, and every recording would shuffle the file
@@ -205,9 +207,10 @@ export function scrubHar(har, {
       }
     }
 
-    // kubectl's last-applied-configuration and operators' copies of it (Longhorn, the logging operator)
+    // Copies of the whole object, a Secret's data too: kubectl's last-applied-configuration, operators' own
+    // (Longhorn, the logging operator) and Rancher's, which is compressed so nothing else here would see it
     if (out.metadata?.annotations) {
-      Object.keys(out.metadata.annotations).filter((name) => name.includes('last-applied')).forEach((name) => delete out.metadata.annotations[name]);
+      Object.keys(out.metadata.annotations).filter((name) => APPLIED_COPY.test(name)).forEach((name) => delete out.metadata.annotations[name]);
     }
     // Server-side apply bookkeeping: nothing the UI shows, and bulky
     if (out.metadata?.managedFields) {
@@ -390,7 +393,7 @@ export function scrubHar(har, {
     'rancher token':      (text) => /token-[a-z0-9]{5}:[a-z0-9]{40,}/.test(text),
     jwt:                  (text) => /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/.test(text),
     'session cookie':     (text) => /R_SESS/.test(text),
-    'last-applied':       (text) => text.includes('last-applied'),
+    'applied copy':       (text) => APPLIED_COPY.test(text),
     ...Object.fromEntries(checks.map((s, i) => [`checked value #${ i + 1 }`, (text) => text.includes(s)])),
   };
   const leaks = Object.entries(LEAKS).map(([name, test]) => {
