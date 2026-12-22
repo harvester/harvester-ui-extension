@@ -145,4 +145,22 @@ describe('component: EditImage', () => {
       mode: 'edit', isCreate: false, storageClassesLoaded: true, selectableStorageClasses: []
     })).toBe(false);
   });
+
+  it.each([
+    ['download', 'https://example.com/win11.iso', 'iso'],
+    ['download', 'https://example.com/win11.iso?t=abc&e=123', 'iso'],
+    ['download', 'https://example.com/disk.qcow2#frag', 'raw_qcow2'],
+    ['upload', 'win11.iso', 'iso'],
+    ['upload', 'win11#1.iso', 'iso'],
+  ])('sets the image type label for %s source %s', (sourceType, str, expected) => {
+    const addLabel = jest.fn();
+
+    EditImage.methods.setImageLabels.call({
+      addLabel,
+      getOSType: () => undefined,
+      value:     { spec: { displayName: 'set', sourceType } },
+    }, str);
+
+    expect(addLabel).toHaveBeenCalledWith('harvesterhci.io/image-type', expected);
+  });
 });
