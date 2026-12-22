@@ -10,3 +10,7 @@ runs:
     - name: Run linters
       shell: bash
       run: yarn lint
+
+    - name: Check the types of the e2e tests
+      shell: bash
+      run: yarn cy:type-check

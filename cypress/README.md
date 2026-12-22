@@ -21,6 +21,8 @@ yarn cy:run                    # add TEST_HARVESTER_MODE=rancher for the rancher
 TEST_A11Y=true yarn cy:run     # accessibility report in cypress/accessibility/
 ```
 
+CI also runs `yarn cy:type-check` on this folder, and unit tests of the recording scripts (`yarn test:ci`).
+
 The replay is also handy for UI work without a cluster. It is read-only: anything that is not in the recording returns 404.
 
 ## Recording new data
@@ -52,7 +54,7 @@ If Cypress can't run on your machine, run the recording in the Cypress image, wh
 
 ```bash
 docker run --rm -e HARVESTER_IP -e HARVESTER_PASSWORD -e RANCHER_URL -e RANCHER_PASSWORD -e HARVESTER_CLUSTER \
-  -v "$PWD":/src:ro -v "$PWD/cypress/recordings":/out --entrypoint bash cypress/included:15.19.0 -c '
+  -v "$PWD":/src:ro -v "$PWD/cypress/recordings":/out --entrypoint bash cypress/included:16.5.1 -c '
     mkdir /work && tar -C /src --exclude=./node_modules --exclude=./.git -cf - . | tar -C /work -xf - &&
     cd /work && CYPRESS_INSTALL_BINARY=0 yarn install --frozen-lockfile && yarn e2e:record; cp cypress/recordings/*.har cypress/recordings/*.json /out/'
 ```

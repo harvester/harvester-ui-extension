@@ -23,24 +23,36 @@ class QuietSocket extends EventTarget {
   onmessage: Handler = null;
   onerror: Handler = null;
   onclose: Handler = null;
-  private pings?: ReturnType<typeof setInterval>;
+  // The page's own timers, so they stop when it navigates away
+  private win: Cypress.AUTWindow;
+  private opening?: number;
+  private pings?: number;
 
-  constructor(url: string) {
+  constructor(win: Cypress.AUTWindow, url: string) {
     super();
+    this.win = win;
     this.url = url;
-    setTimeout(() => {
+    this.opening = win.setTimeout(() => {
       this.readyState = QuietSocket.OPEN;
       this.emit(new Event('open'), this.onopen);
-      this.pings = setInterval(() => this.emit(new MessageEvent('message', { data: JSON.stringify({ name: 'ping', data: {} }) }), this.onmessage), PING_EVERY);
+      this.pings = win.setInterval(() => this.emit(new MessageEvent('message', { data: JSON.stringify({ name: 'ping', data: {} }) }), this.onmessage), PING_EVERY);
     });
   }
 
   send() {}
 
+  // As a real socket: closing now, closed (and the close event) later
   close() {
-    clearInterval(this.pings);
-    this.readyState = QuietSocket.CLOSED;
-    this.emit(new CloseEvent('close', { code: 1000, wasClean: true }), this.onclose);
+    if (this.readyState >= QuietSocket.CLOSING) {
+      return;
+    }
+    this.win.clearTimeout(this.opening);
+    this.win.clearInterval(this.pings);
+    this.readyState = QuietSocket.CLOSING;
+    this.win.setTimeout(() => {
+      this.readyState = QuietSocket.CLOSED;
+      this.emit(new CloseEvent('close', { code: 1000, wasClean: true }), this.onclose);
+    });
   }
 
   private emit(event: Event, handler: Handler) {
@@ -55,7 +67,7 @@ class QuietSocket extends EventTarget {
 export function quietSubscribeSockets(win: Cypress.AUTWindow) {
   win.WebSocket = new Proxy(win.WebSocket, {
     construct(RealSocket, args: [string | URL, (string | string[])?]) {
-      return /\/subscribe(\?|$)/.test(String(args[0])) ? new QuietSocket(String(args[0])) : new RealSocket(...args);
+      return /\/subscribe(\?|$)/.test(String(args[0])) ? new QuietSocket(win, String(args[0])) : new RealSocket(...args);
     }
   });
 }

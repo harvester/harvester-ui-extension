@@ -10,7 +10,7 @@ import {
 // A replay has no live updates: its subscribe sockets stay quiet instead of failing
 if (isRecording()) {
   beforeEach(loginToRecordedHarvester);
-  beforeEach(trackApiRequests);
+  Cypress.on('window:before:load', trackApiRequests);
   afterEach(waitForApiIdle);
   after(logoutOfRecordedHarvester);
 } else {

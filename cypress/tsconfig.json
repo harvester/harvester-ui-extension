@@ -9,11 +9,16 @@
     ],
     "esModuleInterop": true,
     "strict": true,
+    // @rancher/cypress ships its TypeScript sources, so they are checked with ours, and some of its
+    // parameters have no type
+    "noImplicitAny": false,
+    "skipLibCheck": true,
     "noEmit": true,
     "baseUrl": "..",
     "types": [
       "cypress",
-      "cypress-axe"
+      "cypress-axe",
+      "cypress-real-events"
     ],
     "paths": {
       "@/*": [

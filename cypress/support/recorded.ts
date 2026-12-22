@@ -20,21 +20,21 @@ interface VmResource {
 }
 
 export function isRecording(): boolean {
-  return Cypress.env('recording') === true;
+  return Cypress.expose('recording') === true;
 }
 
 /**
  * `standalone` (Harvester's own UI) or `rancher` (the extension in Rancher)
  */
 export function harvesterMode(): string {
-  return Cypress.env('harvesterMode');
+  return Cypress.expose('harvesterMode');
 }
 
 /**
  * Where Harvester's API is: straight on a standalone Harvester, through the cluster proxy in Rancher
  */
 export function harvesterApi(): string {
-  return harvesterMode() === 'rancher' ? `/k8s/clusters/${ Cypress.env('harvesterCluster') }/v1/harvester` : '/v1/harvester';
+  return harvesterMode() === 'rancher' ? `/k8s/clusters/${ Cypress.expose('harvesterCluster') }/v1/harvester` : '/v1/harvester';
 }
 
 /**
@@ -105,15 +105,15 @@ export function loginToRecordedHarvester() {
   cy.session('recording', () => {
     // Rancher wants the CSRF cookie this sets back as a header on the login
     cy.request({ url: '/v3-public/authProviders', headers: { accept: 'application/json' } });
-    cy.getCookie('CSRF').then((csrf) => {
+    cy.getCookie('CSRF').then((csrf) => cy.env(['password'], { log: false }).then(({ password }) => {
       // Not logged, and not failing on the status: a failed cy.request prints its body, password included
       cy.request({
         method:           'POST',
         url:              '/v3-public/localProviders/local?action=login',
         headers:          { 'x-api-csrf': csrf?.value },
         body:             {
-          username:     Cypress.env('username'),
-          password:     Cypress.env('password'),
+          username:     Cypress.expose('username'),
+          password,
           description:  'e2e recording',
           responseType: 'cookie'
         },
@@ -124,7 +124,7 @@ export function loginToRecordedHarvester() {
           throw new Error(`Logging in to the Harvester being recorded failed with ${ status }`);
         }
       });
-    });
+    }));
   });
 }
 
@@ -139,19 +139,44 @@ export function logoutOfRecordedHarvester() {
   });
 }
 
-let apiRequestsInFlight = 0;
+const API_URL = /\/(v1|v3|k8s|api|apis)\//;
+
+type TrackedWindow = Cypress.AUTWindow & { e2eRequestsInFlight?: number };
+
+export function apiRequestsInFlight(win: Cypress.AUTWindow): number {
+  return (win as TrackedWindow).e2eRequestsInFlight || 0;
+}
 
 /**
- * Count the page's API requests that haven't been answered yet (recording only)
+ * Count the page's API requests that haven't ended yet (recording only). Counted on the page itself, as
+ * cy.intercept doesn't tell when a request failed or was aborted
  */
-export function trackApiRequests() {
-  apiRequestsInFlight = 0;
-  cy.intercept({ url: /\/(v1|v3|k8s|api|apis)\// }, (req) => {
-    apiRequestsInFlight++;
-    req.on('after:response', () => {
-      apiRequestsInFlight--;
-    });
-  });
+export function trackApiRequests(win: Cypress.AUTWindow) {
+  const add = (n: number) => () => {
+    (win as TrackedWindow).e2eRequestsInFlight = apiRequestsInFlight(win) + n;
+  };
+  const open = win.XMLHttpRequest.prototype.open as (...args: unknown[]) => void;
+  const realFetch = win.fetch;
+
+  win.XMLHttpRequest.prototype.open = function(this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+    if (API_URL.test(String(url))) {
+      this.addEventListener('loadstart', add(1), { once: true });
+      // After load, error, abort and timeout alike
+      this.addEventListener('loadend', add(-1), { once: true });
+    }
+
+    return open.call(this, method, url, ...rest);
+  };
+  win.fetch = (...args: Parameters<typeof fetch>) => {
+    const url = args[0] instanceof win.Request ? args[0].url : String(args[0]);
+
+    if (!API_URL.test(url)) {
+      return realFetch.apply(win, args);
+    }
+    add(1)();
+
+    return realFetch.apply(win, args).finally(add(-1));
+  };
 }
 
 /**
@@ -166,7 +191,9 @@ export function waitForApiIdle() {
     }
 
     // eslint-disable-next-line cypress/no-unnecessary-waiting
-    return cy.wait(1000, { log: false }).then(() => check(apiRequestsInFlight > 0 ? 0 : quietFor + 1, left - 1));
+    return cy.wait(1000, { log: false })
+      .then(() => cy.window({ log: false }))
+      .then((win) => check(apiRequestsInFlight(win) > 0 ? 0 : quietFor + 1, left - 1));
   };
 
   check(0, 30);

@@ -12,4 +12,7 @@ runs:
 
     - name: Install packages
       shell: bash
+      # Only the E2E workflow runs Cypress, and installs its binary itself
+      env:
+        CYPRESS_INSTALL_BINARY: 0
       run: yarn install

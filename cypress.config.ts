@@ -17,7 +17,7 @@ const harvesterCluster = process.env.TEST_HARVESTER_CLUSTER ||
 
 // The dev server rewrites the recorded links to 127.0.0.1, so the pages use the same host
 export default extendConfig({
-  env: {
+  expose: {
     recording, harvesterMode, harvesterCluster
   },
   e2e: {

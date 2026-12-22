@@ -4,7 +4,7 @@ import { BaseListPagePo } from '@rancher/cypress/e2e/po/pages/base/base-list-pag
  * The Harvester cluster the specs run on: `local` standalone, its cluster id in Rancher
  */
 export function harvesterCluster(): string {
-  return Cypress.env('harvesterCluster');
+  return Cypress.expose('harvesterCluster');
 }
 
 /**
