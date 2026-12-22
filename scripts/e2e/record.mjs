@@ -11,8 +11,8 @@
  *
  * - HARVESTER_USERNAME / RANCHER_USERNAME default to admin. The Harvester needs at least one running VM
  * - HARVESTER_CLUSTER is the name or id of the Harvester cluster in that Rancher
- * - SCRUB_RENAME, SCRUB_CHECK are passed on to scrub-har.mjs, which also checks that the backend's address
- *   and the password are gone
+ * - SCRUB_RENAME="from:to,..." renames resources in the recording, SCRUB_CHECK="a,b" lists strings that must
+ *   not be left in it. The backend's address and the password are always checked
  * - TEST_TIMEOUT (default 60000), RECORD_BROWSER (default electron), RECORD_KEEP_RAW=true keeps the
  *   unscrubbed recording for debugging
  *
@@ -26,6 +26,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { startRecordingProxy } from './record-proxy.mjs';
+import { scrubHar } from './scrub-har.mjs';
 
 /* eslint-disable no-console */
 
@@ -33,7 +34,9 @@ const DEV_URL = 'https://127.0.0.1:8005';
 const PROXY_PORT = 8989;
 const RECORDINGS = 'cypress/recordings';
 const env = process.env;
+const list = (value) => (value || '').split(',').filter(Boolean);
 const toUrl = (address) => new URL(address.includes('://') ? address : `https://${ address }`);
+const renames = list(env.SCRUB_RENAME).map((pair) => pair.split(':'));
 const modes = [];
 
 if (env.HARVESTER_IP) {
@@ -114,6 +117,9 @@ const devServerUp = () => new Promise((resolve) => {
   });
 });
 
+// The log itself goes away with the temporary folder
+const lastLines = (file) => fs.readFileSync(file, 'utf8').trimEnd().split('\n').slice(-20).join('\n');
+
 /**
  * Log in to Rancher's API, run `fn` with the token, log out
  */
@@ -137,10 +143,23 @@ async function withRancherToken(mode, fn) {
   }
   const headers = { authorization: `Bearer ${ (await login.json()).token }`, accept: 'application/json' };
 
+  const get = async(url) => {
+    const response = await fetch(`${ base }${ url }`, { headers });
+
+    if (!response.ok) {
+      throw new Error(`GET ${ base }${ url } failed with ${ response.status }`);
+    }
+
+    return response.json();
+  };
+
   try {
-    return await fn((url) => fetch(`${ base }${ url }`, { headers }).then((r) => r.json()));
+    return await fn(get);
   } finally {
-    await fetch(`${ base }/v3/tokens?action=logout`, { method: 'POST', headers });
+    // Only a warning: throwing here would hide why fn failed
+    await fetch(`${ base }/v3/tokens?action=logout`, { method: 'POST', headers })
+      .then((r) => r.ok || console.warn(`logging out of ${ base } failed with ${ r.status }`))
+      .catch((e) => console.warn(`logging out of ${ base } failed: ${ e.message }`));
   }
 }
 
@@ -154,13 +173,16 @@ async function startDevServer(mode) {
   const fd = fs.openSync(log, 'a');
 
   console.log(`[${ mode.name }] dev server through a read-only proxy to ${ mode.target.origin } (log: ${ log })`);
-  run('yarn', ['dev'], { API: `http://127.0.0.1:${ PROXY_PORT }`, RANCHER_ENV: mode.rancherEnv || '' }, ['ignore', fd, fd]);
+  const server = run('yarn', ['dev'], { API: `http://127.0.0.1:${ PROXY_PORT }`, RANCHER_ENV: mode.rancherEnv || '' }, ['ignore', fd, fd]);
 
   const deadline = Date.now() + 15 * 60 * 1000;
 
   while (!await devServerUp()) {
+    if (server.exitCode !== null || server.signalCode) {
+      throw new Error(`the dev server stopped with ${ server.signalCode || `exit code ${ server.exitCode }` }, its last lines:\n${ lastLines(log) }`);
+    }
     if (Date.now() > deadline) {
-      throw new Error(`the dev server did not start, see ${ log }`);
+      throw new Error(`the dev server did not start in 15 minutes, its last lines:\n${ lastLines(log) }`);
     }
     await new Promise((resolve) => setTimeout(resolve, 3000));
   }
@@ -212,25 +234,27 @@ async function record(mode) {
     return false;
   }
 
-  const rawHar = path.join(tmp, `${ mode.name }.har`);
+  const har = { log: { version: '1.2', creator: { name: 'harvester-ui-extension record', version: '1' }, entries } };
 
-  fs.writeFileSync(rawHar, JSON.stringify({ log: { version: '1.2', creator: { name: 'harvester-ui-extension record', version: '1' }, entries } }));
+  if (env.RECORD_KEEP_RAW === 'true') {
+    fs.writeFileSync(path.join(tmp, `${ mode.name }.har`), JSON.stringify(har));
+  }
 
-  const scrub = run(process.execPath, ['scripts/e2e/scrub-har.mjs', rawHar, path.join(RECORDINGS, `${ mode.name }.har`)], {
-    SCRUB_CHECK:    [env.SCRUB_CHECK, mode.target.hostname, mode.password].filter(Boolean).join(','),
-    SCRUB_CLUSTERS: clusters.join(','),
-  }, 'inherit');
+  const settings = entries.find((e) => /\/harvesterhci\.io\.settings\?/.test(e.request.url));
+  const version = settings && JSON.parse(settings.response.content.text).data?.find((s) => s.id === 'server-version')?.value;
+  const { json: fixture, leaks, summary } = scrubHar(har, {
+    backend: mode.target.hostname, clusters, renames, checks: [...list(env.SCRUB_CHECK), mode.password]
+  });
 
-  if (await exited(scrub) !== 0) {
-    console.error(`[${ mode.name }] the recording was not cleaned up, nothing written. RECORD_KEEP_RAW=true keeps it for a look`);
+  if (leaks.length) {
+    console.error(`[${ mode.name }] nothing written, the cleaned up recording still contains: ${ leaks.join('; ') }. RECORD_KEEP_RAW=true keeps the recording for a look`);
 
     return false;
   }
+  fs.writeFileSync(path.join(RECORDINGS, `${ mode.name }.har`), `${ fixture }\n`);
+  console.log(`[${ mode.name }] ${ summary }`);
 
   // The values the specs check, renamed like the recording
-  const renames = (env.SCRUB_RENAME || '').split(',').filter(Boolean).map((pair) => pair.split(':'));
-  const settings = entries.find((e) => /\/harvesterhci\.io\.settings\?/.test(e.request.url));
-  const version = settings && JSON.parse(settings.response.content.text).data?.find((s) => s.id === 'server-version')?.value;
   const values = {
     harvesterVersion: version, recordedAt: new Date().toISOString().slice(0, 10), clusterId, ...JSON.parse(fs.readFileSync(valuesFile, 'utf8'))
   };

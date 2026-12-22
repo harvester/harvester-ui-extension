@@ -35,17 +35,20 @@ const featuresOff = (ids) => (text) => {
 
 /**
  * @param {URL} target the Harvester or Rancher
+ * @param {number} port to listen on, on 127.0.0.1 only. 0 picks a free one
  * @param {object} options `asExtension` makes the dev server's Harvester behave as the extension does in
  * a real Rancher: /v1/uiplugins answers no extensions, so the Rancher's installed Harvester doesn't load
  * next to the one the dev server builds, and configurable tables are off, as a real Rancher keeps them
  * off an extension's tables but takes one built into the dev server for its own
- * @returns {Promise<{ entries: object[], close: () => void }>}
+ * @returns {Promise<{ entries: object[], port: number, close: () => void }>}
  */
 export async function startRecordingProxy(target, port, { asExtension = false } = {}) {
   const entries = [];
-  const targetPort = Number(target.port || 443);
+  const secure = target.protocol === 'https:';
+  const targetPort = Number(target.port || (secure ? 443 : 80));
   const origin = `${ target.protocol }//${ target.host }`;
-  const agent = new https.Agent({ keepAlive: true, rejectUnauthorized: false });
+  const client = secure ? https : http;
+  const agent = new client.Agent({ keepAlive: true, ...(secure ? { rejectUnauthorized: false } : {}) });
 
   const forwardedHeaders = (headers) => {
     const out = { ...headers, host: target.host };
@@ -84,7 +87,7 @@ export async function startRecordingProxy(target, port, { asExtension = false } 
   const forward = (req, res, retried = false) => {
     const startedDateTime = new Date().toISOString();
     const change = req.method === 'GET' ? rewrite(req) : undefined;
-    const upstream = https.request({
+    const upstream = client.request({
       hostname: target.hostname, port: targetPort, method: req.method, path: req.url, headers: forwardedHeaders(req.headers), agent
     }, (upRes) => {
       const mimeType = (upRes.headers['content-type'] || '').split(';')[0];
@@ -162,9 +165,11 @@ export async function startRecordingProxy(target, port, { asExtension = false } 
 
   // Web sockets (live updates) go straight through, unrecorded
   server.on('upgrade', (req, socket, head) => {
-    const upstream = tls.connect({
+    const upstream = secure ? tls.connect({
       host: target.hostname, port: targetPort, servername: net.isIP(target.hostname) ? undefined : target.hostname, rejectUnauthorized: false
-    }, () => {
+    }) : net.connect(targetPort, target.hostname);
+
+    upstream.once(secure ? 'secureConnect' : 'connect', () => {
       const lines = [`${ req.method } ${ req.url } HTTP/1.1`, ...Object.entries(forwardedHeaders(req.headers)).map(([name, value]) => `${ name }: ${ value }`)];
 
       upstream.write(`${ lines.join('\r\n') }\r\n\r\n`);
@@ -184,6 +189,7 @@ export async function startRecordingProxy(target, port, { asExtension = false } 
 
   return {
     entries,
+    port:  server.address().port,
     close: () => {
       server.close();
       agent.destroy();
