@@ -136,6 +136,21 @@ describe('scrubHar', () => {
       expect(text).not.toMatch(/hunter2|AAAAB3Nza|alice|abcdef0123456789/);
     });
 
+    it.each([
+      ['password: hunter2', 'password: REDACTED'],
+      ['password: "hunter2"', 'password: REDACTED'],
+      ["  bootstrapPassword: 'hunter2'", '  bootstrapPassword: REDACTED'],
+      ['- passwd: hunter 2', '- passwd: REDACTED'],
+      ['token: 123456', 'token: REDACTED'],
+      ['secretKey: a\\nname: b', 'secretKey: REDACTED\\nname: b'],
+      ['lock_passwd: false', 'lock_passwd: false'],
+      ['password:\n  secretName: a', 'password:\n  secretName: a'],
+      ['existingSecret: grafana', 'existingSecret: grafana'],
+      ['"token": <token>,', '"token": <token>,'],
+    ])('cleans up YAML kept as a string: %j', (yaml, expected) => {
+      expect(scrubOne({ valuesContent: `a: b\n${ yaml }\nc: d` }).valuesContent).toBe(`a: b\n${ expected }\nc: d`);
+    });
+
     it('maps the same address to the same documentation address everywhere, and keeps loopback', () => {
       const { ip, url, local } = scrubOne({
         ip: '10.1.2.3', url: 'tcp://10.1.2.3:3260', local: '127.0.0.1'

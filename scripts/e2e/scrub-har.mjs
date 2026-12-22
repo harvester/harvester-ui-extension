@@ -11,8 +11,8 @@
  *   `clusters` only those clusters in Rancher's cluster lists, and only system namespaces in Rancher's own
  *   namespace list and counts
  * - drops personal preferences (saved views, dashboards) and the install's id
- * - redacts Secret data, password/token-like fields and settings (also in JSON kept as a string), cloud-init
- *   passwords, PEM blocks, SSH keys, e-mail addresses and Rancher import URLs, maps every IP address to
+ * - redacts Secret data, password/token-like fields and settings (also in JSON or YAML kept as a string),
+ *   PEM blocks, SSH keys, e-mail addresses and Rancher import URLs, maps every IP address to
  *   documentation ranges and the backend's and internal host names to example.com, and removes last-applied
  *   annotations and managedFields
  * - renames resources whose names give away people or internal systems, everywhere they appear (names, ids,
@@ -33,6 +33,19 @@ const REDACTED_B64 = Buffer.from(REDACTED).toString('base64');
 const DUMMY_SSH_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHRlc3Qta2V5LWZvci1lMmUtZml4dHVyZXMtb25seQ user@example.com';
 
 const SENSITIVE_KEY = /pass(word|wd)|private.?key|access.?key|secret.?key|api.?key|^(token|secret|credentials?)$|_(token|secret)$/i;
+// The same keys in YAML kept as a string (cloud-init, chart values), where a line break can be escaped
+const YAML_KEY = [
+  /(?:^|\\n|\n)[ \t]*(?:-[ \t]+)?["']?/,
+  /(?:[\w.-]*(?:pass(?:word|wd)|private.?key|access.?key|secret.?key|api.?key)[\w.-]*|token|secret|credentials?|[\w.-]*_(?:token|secret))/,
+  /["']?[ \t]*:[ \t]+/,
+].map((part) => part.source).join('');
+// Not a flag or a <placeholder>, and not a block, a list or a map, which start with one of these characters
+// or on a later line
+const YAML_VALUE = [
+  /(?!(?:true|false|null|<\w+>),?[ \t]*(?:$|\\n|\n))/,
+  /(?:\\?"[^"\\\n]*\\?"|'[^'\n]*'|[^\s\\"'|>{[][^\\\n]*)/,
+].map((part) => part.source).join('');
+const SENSITIVE_YAML = new RegExp(`(${ YAML_KEY })${ YAML_VALUE }`, 'gi');
 const SENSITIVE_ENV_NAME = /pass(word|wd)|secret|token|private.?key|access.?key|api.?key/i;
 // Settings replaced in the recording: secrets and ids of the recorded install, and Rancher's dynamic
 // content, which would otherwise make every replay call the recorded install's content endpoint
@@ -120,7 +133,7 @@ export function scrubHar(har, {
     // Line breaks stay as they were written, real or escaped: this can be JSON or YAML kept as a string
     .replace(/-----BEGIN ([A-Z ]+)-----((?:\\+[rn]|\s)*)[\s\S]*?-----END \1-----/g, (_, kind, br) => `-----BEGIN ${ kind }-----${ br }${ REDACTED }${ br }-----END ${ kind }-----`)
     .replace(/ssh-(rsa|ed25519|dss|ecdsa-sha2-nistp\d+) [A-Za-z0-9+/=]+( [^\s"\\]+)?/g, DUMMY_SSH_KEY)
-    .replace(/((?:^|\\n|\n)\s*-?\s*(?:password|passwd|plain_text_passwd|hashed_passwd)\s*:\s*)[^\\\n"]+/gi, `$1${ REDACTED }`)
+    .replace(SENSITIVE_YAML, `$1${ REDACTED }`)
     .replace(/https?:\/\/[^\s"\\]+\/v3\/import\/[a-z0-9]+(_[a-z0-9-]+)?\.yaml/g, `https://rancher.example.com/v3/import/${ REDACTED }.yaml`)
     .replace(IPV4, mapIp)
     .replace(/\b[a-z0-9.-]+\.(suse\.(com|de|cz|cloud)|ui\.rancher\.space)\b/gi, mapHost)
