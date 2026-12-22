@@ -14,9 +14,11 @@ const harvesterFactory = (): CoreStoreSpecifics => {
   steveFactory.state = () => ({
     ...steveState(),
     // Side navigation counts requested by `fetchFilteredCounts`, see getters.ts
-    filteredCounts:        {},
-    filteredCountRequests: {},
-    filteredCountWatchers: [],
+    filteredCounts:         {},
+    filteredCountRequests:  {},
+    filteredCountWatchers:  [],
+    // Nav items whose query the API rejected, not requested again until the next cluster load
+    rejectedFilteredCounts: {},
   });
 
   steveFactory.getters = {

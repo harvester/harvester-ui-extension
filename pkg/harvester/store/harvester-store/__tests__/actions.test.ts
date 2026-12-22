@@ -24,17 +24,33 @@ const RESOURCE_MAP: Record<string, string> = {
 
 const CLUSTER_SCOPED = [STORAGE_CLASS];
 
-const schemaFor = (name: string) => {
-  const id = RESOURCE_MAP[name];
+// List columns as Harvester's API lists them with and without Steve's SQL cache. Both list
+// the columns of built-in types like StorageClass as `metadata.fields[N]`, only CRDs differ.
+const STORAGE_CLASS_COLUMNS = [{ name: 'Name', field: '$.metadata.fields[0]' }, { name: 'Provisioner', field: '$.metadata.fields[1]' }];
+const COLUMNS: Record<string, Record<string, any[]>> = {
+  sqlCache: {
+    [HCI.VM]:        [{ name: 'Name', field: '$.metadata.fields[0]' }, { name: 'Status', field: '$.metadata.fields[2]' }],
+    [HCI.BACKUP]:    [{ name: 'Name', field: '$.metadata.fields[0]' }, { name: 'SOURCE_KIND', field: '$.metadata.fields[1]' }, { name: 'TYPE', field: '$.metadata.fields[3]' }],
+    [STORAGE_CLASS]: STORAGE_CLASS_COLUMNS,
+  },
+  oldApi: {
+    [HCI.VM]:        [{ name: 'Status', field: '.status.printableStatus' }],
+    [HCI.BACKUP]:    [{ name: 'SOURCE_KIND', field: '.spec.source.kind' }, { name: 'TYPE', field: '.spec.type' }],
+    [STORAGE_CLASS]: STORAGE_CLASS_COLUMNS,
+  },
+};
+
+const createSchemaFor = (columns: Record<string, any[]>) => (name: string) => {
+  const id = name === HCI.VM ? HCI.VM : RESOURCE_MAP[name];
 
   return id ? {
-    id, attributes: { namespaced: !CLUSTER_SCOPED.includes(id) }, links: { collection: `${ BASE }/${ id }s` }
+    id, attributes: { namespaced: !CLUSTER_SCOPED.includes(id), columns: columns[id] }, links: { collection: `${ BASE }/${ id }s` }
   } : null;
 };
 
-function createGetters({ counts = {} }: any = {}) {
+function createGetters({ counts = {}, sqlCache = false, columns = sqlCache ? COLUMNS.sqlCache : COLUMNS.oldApi }: any = {}) {
   return {
-    schemaFor,
+    schemaFor: createSchemaFor(columns),
     urlFor: (type: string) => `${ BASE }/${ type }s`,
     all:    (type: string) => (type === COUNT ? [{ counts }] : []),
   };
@@ -53,7 +69,7 @@ function createRootGetters({
 
 function createState() {
   return {
-    filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: []
+    filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: [], rejectedFilteredCounts: {}
   };
 }
 
@@ -86,7 +102,7 @@ function createContext({ responses = {}, getters = createGetters(), rootGetters 
 describe('harvester store: side navigation counts', () => {
   it('should have the state of the counts in the store', () => {
     expect((harvesterStore.specifics as any).state()).toMatchObject({
-      filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: []
+      filteredCounts: {}, filteredCountRequests: {}, filteredCountWatchers: [], rejectedFilteredCounts: {}
     });
   });
 
@@ -168,6 +184,55 @@ describe('harvester store: side navigation counts', () => {
 
     it('should not send a request for an unknown resource type', () => {
       expect(filteredCountRequest(createGetters(), createRootGetters(), 'unknown')).toBeNull();
+    });
+
+    it('should use the query of the API without the SQL cache although built-in types list their columns as metadata.fields', () => {
+      const req = filteredCountRequest(createGetters(), createRootGetters(), HCI.STORAGE);
+
+      expect(req).toStrictEqual({ url: `${ BASE }/${ STORAGE_CLASS }s?filter=parameters.backingImage!%3D&pagesize=1` });
+    });
+
+    describe('when Harvester\'s API is served from Steve\'s SQL cache', () => {
+      const query = (name: string, getters = createGetters({ sqlCache: true }), rootGetters = createRootGetters({ hideSystemResources: false })) => {
+        const url = filteredCountRequest(getters, rootGetters, name)?.url;
+
+        return url ? Object.fromEntries(new URL(url).searchParams) : null;
+      };
+
+      it('should filter the VM backups and VM snapshots on the TYPE column', () => {
+        expect(query(HCI.BACKUP)).toStrictEqual({ filter: 'metadata.fields[3]!=snapshot', pagesize: '1' });
+        expect(query(HCI.VM_SNAPSHOT)).toStrictEqual({ filter: 'metadata.fields[3]=snapshot', pagesize: '1' });
+      });
+
+      it('should not send a request for the VM backups if their schema has no TYPE column', () => {
+        const getters = createGetters({ columns: { ...COLUMNS.sqlCache, [HCI.BACKUP]: [{ name: 'Name', field: '$.metadata.fields[0]' }] } });
+
+        expect(query(HCI.BACKUP, getters)).toBeNull();
+      });
+
+      it('should filter the cloud templates on their label, as labelSelector is ignored', () => {
+        expect(query(HCI.CLOUD_TEMPLATE)).toStrictEqual({ filter: 'metadata.labels[harvesterhci.io/cloud-init-template]', pagesize: '1' });
+      });
+
+      it('should hide the storage network by its namespace and name prefix, not other networks with a similar name', () => {
+        expect(query(HCI.NETWORK_ATTACHMENT)).toStrictEqual({ filter: 'id!~harvester-system/storagenetwork-', pagesize: '1' });
+      });
+
+      it('should filter the storage classes on an empty backing image', () => {
+        expect(query(HCI.STORAGE)).toStrictEqual({ filter: 'parameters.backingImage=""', pagesize: '1' });
+      });
+
+      it.each([HCI.SNAPSHOT, HCI.VOLUME, DATA_VOLUME])('should keep the query of %s', (name) => {
+        expect(query(name)).toStrictEqual(query(name, createGetters()));
+      });
+
+      it('should keep the namespace filter', () => {
+        const rootGetters = createRootGetters({ isAllNamespaces: false, namespaces: { a: true, b: true } });
+
+        expect(query(HCI.VM_SNAPSHOT, createGetters({ sqlCache: true }), rootGetters)).toStrictEqual({
+          filter: 'metadata.fields[3]=snapshot', pagesize: '1', projectsornamespaces: 'a,b'
+        });
+      });
     });
   });
 
@@ -260,6 +325,67 @@ describe('harvester store: side navigation counts', () => {
       await first;
 
       expect(state.filteredCounts).toStrictEqual({ [HCI.BACKUP]: 5 });
+    });
+
+    describe('when the API rejects a query', () => {
+      // Like a filter on a field that Steve's SQL cache doesn't index
+      const unprocessable = () => Object.assign(new Error('422'), { _status: 422 });
+
+      it('should not request that count again until the next cluster load', async() => {
+        const { context, state, request } = createContext({ responses: { [STORAGE_CLASS]: unprocessable() } });
+
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(state.filteredCounts).toStrictEqual({ [HCI.STORAGE]: null });
+
+        context.commit('resetFilteredCounts');
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(request).toHaveBeenCalledTimes(2);
+      });
+
+      it('should keep requesting the other counts', async() => {
+        const { context, state, request } = createContext({ responses: { [STORAGE_CLASS]: unprocessable(), [CONFIG_MAP]: { count: 2 } } });
+
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE, HCI.CLOUD_TEMPLATE]);
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE, HCI.CLOUD_TEMPLATE]);
+
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(state.filteredCounts).toStrictEqual({ [HCI.STORAGE]: null, [HCI.CLOUD_TEMPLATE]: 2 });
+      });
+
+      it('should request a count again after any other failure', async() => {
+        const { context, request } = createContext({ responses: { [STORAGE_CLASS]: Object.assign(new Error('500'), { _status: 500 }) } });
+
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(request).toHaveBeenCalledTimes(2);
+      });
+
+      it('should ignore a rejection of a request of the previous cluster', async() => {
+        const { context, state } = createContext();
+        let rejectFirst: any;
+
+        context.dispatch = jest.fn()
+          .mockImplementationOnce(() => new Promise((resolve, reject) => {
+            rejectFirst = reject;
+          }))
+          .mockImplementation(() => Promise.resolve({ count: 4 }));
+
+        const first = harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        context.commit('resetFilteredCounts');
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+        rejectFirst(unprocessable());
+        await first;
+        await harvesterActions.fetchFilteredCounts(context as any, [HCI.STORAGE]);
+
+        expect(context.dispatch).toHaveBeenCalledTimes(3);
+        expect(state.filteredCounts).toStrictEqual({ [HCI.STORAGE]: 4 });
+      });
     });
   });
 
