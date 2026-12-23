@@ -269,7 +269,8 @@ function resourceCount(state: any, rootGetters: any, getters: any, typeObj: any)
 
 /**
  * Whether this cluster's API can page the VM list. Only an API served from
- * Steve's SQL cache can filter it, any other one answers with an empty list.
+ * Steve's SQL cache understands the filters of a paged list, any other one can
+ * answer with no VMs or an error.
  */
 function canPaginateVMs(getters: any, rootGetters: any): boolean {
   if (!rootGetters['harvester-common/getFeatureEnabled']?.('vmListPagination')) {

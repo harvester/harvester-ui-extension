@@ -98,7 +98,16 @@ describe('harvester store: side navigation counts', () => {
   });
 
   it('should start the counts when the cluster is loaded, once it knows which API answers them', async() => {
-    const dispatch = jest.fn((action: string) => Promise.resolve(action === 'management/findAll' ? [{ metadata: { name: 'local' } }] : { id: 'local' }));
+    let detected: any;
+    const dispatch = jest.fn((action: string) => {
+      if (action === 'detectSQLCache') {
+        return new Promise((resolve) => {
+          detected = resolve;
+        });
+      }
+
+      return Promise.resolve(action === 'management/findAll' ? [{ metadata: { name: 'local' } }] : { id: 'local' });
+    });
     const context: any = {
       state:       {},
       commit:      jest.fn(),
@@ -112,13 +121,18 @@ describe('harvester store: side navigation counts', () => {
       rootState: { managementReady: true },
     };
 
-    await (harvesterActions as any).loadCluster(context, { id: 'local' });
+    const loaded = (harvesterActions as any).loadCluster(context, { id: 'local' });
 
-    const actions = dispatch.mock.calls.map(([action]) => action);
+    // Everything else has loaded by now
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(dispatch).toHaveBeenCalledWith('detectSQLCache', { clusterId: 'local' });
+    expect(dispatch).not.toHaveBeenCalledWith('watchFilteredCounts', { clusterId: 'local' });
+
+    detected();
+    await loaded;
+
     expect(dispatch).toHaveBeenCalledWith('watchFilteredCounts', { clusterId: 'local' });
-    expect(actions.indexOf('detectSQLCache')).toBeLessThan(actions.indexOf('watchFilteredCounts'));
   });
 
   describe('filteredCountRequest', () => {
