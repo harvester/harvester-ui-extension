@@ -19,6 +19,8 @@ const harvesterFactory = (): CoreStoreSpecifics => {
     filteredCountWatchers:  [],
     // Nav items whose query the API rejected, not requested again until the next cluster load
     rejectedFilteredCounts: {},
+    // Whether the API is served from Steve's SQL cache, see `detectSQLCache` in actions.ts
+    servedFromSQLCache:     null,
   });
 
   steveFactory.getters = {

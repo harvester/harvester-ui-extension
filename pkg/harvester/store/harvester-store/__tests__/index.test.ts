@@ -6,10 +6,10 @@ jest.mock('@shell/utils/pagination-utils', () => ({ __esModule: true, default: {
 
 describe('harvester store', () => {
   it('should not page the VMs on a cluster whose API can\'t, whatever the shell answers', () => {
-    const { paginationEnabled } = harvesterStore.specifics.getters as any;
-    const getters = { schemaFor: () => ({ id: HCI.VM, attributes: { columns: [{ name: 'Status', field: '.status.printableStatus' }] } }) };
+    const { paginationEnabled, servedFromSQLCache } = harvesterStore.specifics.getters as any;
     const rootGetters = { 'harvester-common/getFeatureEnabled': () => true };
-    const state = { config: { namespace: 'harvester' } };
+    const state = { config: { namespace: 'harvester' }, servedFromSQLCache: false };
+    const getters = { servedFromSQLCache: servedFromSQLCache(state) };
 
     expect(paginationEnabled(state, getters, {}, rootGetters)({ id: HCI.VM, context: 'any' })).toBe(false);
     expect(paginationEnabled(state, getters, {}, rootGetters)(HCI.VMI)).toBe(true);

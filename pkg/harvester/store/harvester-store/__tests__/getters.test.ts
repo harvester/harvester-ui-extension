@@ -290,13 +290,10 @@ describe('harvester store: visibleSettings', () => {
 });
 
 describe('harvester store: paginationEnabled', () => {
-  const SQL_CACHE_COLUMNS = [{ name: 'Name', field: '$.metadata.fields[0]' }, { name: 'Status', field: '$.metadata.fields[2]' }];
-  const OLD_API_COLUMNS = [{ name: 'Status', field: '.status.printableStatus' }];
-
   // `shellEnabled` is what the store's own getter answers, from the extension's registration and Rancher's settings
-  function paginationEnabled(args: any, { shellEnabled = true, featureEnabled = true, columns = SQL_CACHE_COLUMNS } = {}) {
+  function paginationEnabled(args: any, { shellEnabled = true, featureEnabled = true, servedFromSQLCache = true }: { shellEnabled?: boolean, featureEnabled?: boolean, servedFromSQLCache?: boolean | null } = {}) {
     const base = jest.fn(() => () => shellEnabled);
-    const getters = { schemaFor: (type: string) => (type === HCI.VM ? { id: HCI.VM, attributes: { columns } } : undefined) };
+    const getters = { servedFromSQLCache };
     const rootGetters = { 'harvester-common/getFeatureEnabled': (name: string) => featureEnabled && name === 'vmListPagination' };
 
     return vmAwarePaginationEnabled(base)({}, getters, {}, rootGetters)(args);
@@ -314,11 +311,12 @@ describe('harvester store: paginationEnabled', () => {
   it.each([HCI.VM, { id: HCI.VM, context: 'any' }])('should not page the VMs when the cluster can\'t, asked with %j', (args) => {
     expect(paginationEnabled(args, { shellEnabled: false })).toBe(false);
     expect(paginationEnabled(args, { featureEnabled: false })).toBe(false);
-    expect(paginationEnabled(args, { columns: OLD_API_COLUMNS })).toBe(false);
+    expect(paginationEnabled(args, { servedFromSQLCache: false })).toBe(false);
+    expect(paginationEnabled(args, { servedFromSQLCache: null })).toBe(false);
   });
 
   it('should leave the other types and the question without a type to the store\'s getter', () => {
-    expect(paginationEnabled(HCI.VMI, { featureEnabled: false, columns: OLD_API_COLUMNS })).toBe(true);
+    expect(paginationEnabled(HCI.VMI, { featureEnabled: false, servedFromSQLCache: false })).toBe(true);
     expect(paginationEnabled(undefined, { featureEnabled: false })).toBe(true);
     expect(paginationEnabled(HCI.VMI, { shellEnabled: false })).toBe(false);
   });

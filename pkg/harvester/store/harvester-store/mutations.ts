@@ -21,6 +21,10 @@ export default {
     state.rejectedFilteredCounts = {};
   },
 
+  setServedFromSQLCache(state: any, servedFromSQLCache: boolean | null) {
+    state.servedFromSQLCache = servedFromSQLCache;
+  },
+
   setFilteredCountWatchers(state: any, unwatchers: (() => void)[]) {
     state.filteredCountWatchers = markRaw(unwatchers);
   },
