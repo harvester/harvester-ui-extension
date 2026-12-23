@@ -24,8 +24,8 @@ plugin/harvester-1.10.0-rc6.umd.min.6.js
 plugin/harvester-1.10.0-rc6.umd.min.6.js.map
 plugin/harvester-1.10.0-rc6.umd.min.60.js
 plugin/harvester-1.10.0-rc6.umd.min.60.js.map
-plugin/harvester-1.10.0-rc6.umd.min.625.js
-plugin/harvester-1.10.0-rc6.umd.min.625.js.map
+plugin/harvester-1.10.0-rc6.umd.min.653.js
+plugin/harvester-1.10.0-rc6.umd.min.653.js.map
 plugin/harvester-1.10.0-rc6.umd.min.67.js
 plugin/harvester-1.10.0-rc6.umd.min.67.js.map
 plugin/harvester-1.10.0-rc6.umd.min.700.js
