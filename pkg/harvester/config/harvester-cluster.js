@@ -61,8 +61,7 @@ import { ADD_ONS } from './harvester-map';
 import { registerAddonSideNav } from '../utils/dynamic-nav';
 import { setStandalonePrime } from '../utils/l10n-globals';
 import { setVendor } from '@shell/config/private-label';
-import { CONFIGURABLE_TABLES } from '@shell/store/features';
-import { tableViewsOffFeature } from '../utils/table-views';
+import { keepTableViewsOff } from '../utils/table-views';
 import { SETTING } from '@shell/config/settings';
 import { primeBrandUpdater } from '../utils/prime-brand';
 import { registerRestoreNotifications } from '../utils/restore-notifications';
@@ -151,15 +150,7 @@ export function init($plugin, store) {
     );
 
     // Keep the shell's table views off: they drop the filters the lists put in the table header
-    store.watch(
-      (_state, getters) => getters['management/byId'](MANAGEMENT.FEATURE, CONFIGURABLE_TABLES),
-      (feature) => {
-        if (!feature) {
-          store.dispatch('management/load', { data: tableViewsOffFeature() });
-        }
-      },
-      { immediate: true }
-    );
+    keepTableViewsOff(store);
 
     const updateBrand = primeBrandUpdater();
 
