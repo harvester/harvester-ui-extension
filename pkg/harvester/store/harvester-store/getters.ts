@@ -66,7 +66,7 @@ export const SERVER_FILTERED_COUNTS: Record<string, Record<string, string>> = {
 
 /**
  * The queries of SERVER_FILTERED_COUNTS that differ when Harvester's API is
- * served from Steve's SQL cache (see `isServedFromSQLCache`). The cache only
+ * served from Steve's SQL cache (see `detectSQLCache` in actions.ts). The cache only
  * filters on indexed fields, such as the id, the labels and the list columns
  * (`metadata.fields[N]`), and answers anything else with HTTP 422. `=` is an
  * exact match, `~` a partial one, and `labelSelector` is ignored without an error.
@@ -140,16 +140,17 @@ export function isFilteredByNamespace(name: string, schema: any): boolean {
  * - `{ url }` to request it,
  * - `{ count: 0 }` if nothing can match (no namespace selected),
  * - `null` if the resource type is unknown or cannot be listed, or the query
- *   can't be built.
+ *   can't be built, or it's unknown which API answers it: a query of the other
+ *   one can return a wrong number instead of an error.
  */
 export function filteredCountRequest(getters: any, rootGetters: any, name: string): { url?: string, count?: number } | null {
   const schema = getters.schemaFor(name);
 
-  if (!schema?.links?.collection) {
+  if (!schema?.links?.collection || getters.servedFromSQLCache === null) {
     return null;
   }
 
-  const sqlCacheQuery = isServedFromSQLCache(getters) ? SQL_CACHE_FILTERED_COUNTS[name] : undefined;
+  const sqlCacheQuery = getters.servedFromSQLCache ? SQL_CACHE_FILTERED_COUNTS[name] : undefined;
   const query = sqlCacheQuery ? sqlCacheQuery(schema) : SERVER_FILTERED_COUNTS[name];
 
   if (!query) {
@@ -267,28 +268,16 @@ function resourceCount(state: any, rootGetters: any, getters: any, typeObj: any)
 }
 
 /**
- * Whether this cluster's Harvester API is served from Steve's SQL cache. That
- * API lists the printer columns of a CRD as `metadata.fields[N]`, the API
- * without it as the field itself. A built-in type can't tell, as both APIs list
- * its columns as `metadata.fields[N]`. The server version can't either: it can
- * be missing or not semver, and the cache can be turned off.
- */
-function isServedFromSQLCache(getters: any): boolean {
-  const columns = getters.schemaFor(HCI.VM)?.attributes?.columns || [];
-
-  return columns.some((col: any) => col.field?.startsWith('$.metadata.fields['));
-}
-
-/**
  * Whether this cluster's API can page the VM list. Only an API served from
- * Steve's SQL cache can filter it.
+ * Steve's SQL cache understands the filters of a paged list, any other one can
+ * answer with no VMs or an error.
  */
 function canPaginateVMs(getters: any, rootGetters: any): boolean {
   if (!rootGetters['harvester-common/getFeatureEnabled']?.('vmListPagination')) {
     return false;
   }
 
-  return isServedFromSQLCache(getters);
+  return !!getters.servedFromSQLCache;
 }
 
 /**
@@ -311,6 +300,12 @@ export function vmAwarePaginationEnabled(paginationEnabled: any) {
 }
 
 export default {
+
+  /**
+   * Whether this cluster's Harvester API is served from Steve's SQL cache, `null`
+   * if unknown (see `detectSQLCache` in actions.ts).
+   */
+  servedFromSQLCache: (state: any) => state.servedFromSQLCache,
 
   namespaceFilterOptions: (state: any, getters: any, rootState: any, rootGetters: any) => ({
     addNamespace,

@@ -5,13 +5,17 @@ import harvesterStore from '../index';
 jest.mock('@shell/utils/pagination-utils', () => ({ __esModule: true, default: { isEnabled: () => true } }));
 
 describe('harvester store', () => {
-  it('should not page the VMs on a cluster whose API can\'t, whatever the shell answers', () => {
-    const { paginationEnabled } = harvesterStore.specifics.getters as any;
-    const getters = { schemaFor: () => ({ id: HCI.VM, attributes: { columns: [{ name: 'Status', field: '.status.printableStatus' }] } }) };
+  it.each([
+    [true, true],
+    [false, false],
+    [null, false],
+  ])('should only page the VMs when the API is served from the SQL cache (%s), whatever the shell answers', (sqlCache, paged) => {
+    const { paginationEnabled, servedFromSQLCache } = harvesterStore.specifics.getters as any;
     const rootGetters = { 'harvester-common/getFeatureEnabled': () => true };
-    const state = { config: { namespace: 'harvester' } };
+    const state = { config: { namespace: 'harvester' }, servedFromSQLCache: sqlCache };
+    const getters = { servedFromSQLCache: servedFromSQLCache(state) };
 
-    expect(paginationEnabled(state, getters, {}, rootGetters)({ id: HCI.VM, context: 'any' })).toBe(false);
+    expect(paginationEnabled(state, getters, {}, rootGetters)({ id: HCI.VM, context: 'any' })).toBe(paged);
     expect(paginationEnabled(state, getters, {}, rootGetters)(HCI.VMI)).toBe(true);
   });
 });

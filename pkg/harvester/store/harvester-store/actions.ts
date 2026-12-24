@@ -5,8 +5,10 @@ import { COUNT, NAMESPACE, MANAGEMENT } from '@shell/config/types';
 import { allHash } from '@shell/utils/promise';
 import { DEV, NAMESPACE_FILTERS } from '@shell/store/prefs';
 import { createNamespaceFilterKeyWithId } from '@shell/utils/namespace-filter';
+import { addParams } from '@shell/utils/url';
 import debounce from 'lodash/debounce';
 import { HCI } from '../../types';
+import { HCI_SETTING } from '../../config/settings';
 import { PRODUCT_NAME } from '../../config/harvester';
 import {
   SERVER_FILTERED_COUNTS, countedNamespaces, filteredCountRequest, isFilteredByNamespace
@@ -91,6 +93,7 @@ export default {
       virtualCount:      dispatch('findAll', { type: COUNT }),
       virtualNamespaces: dispatch('findAll', { type: NAMESPACE }),
       settings:          dispatch('findAll', { type: HCI.SETTING }),
+      sqlCache:          dispatch('detectSQLCache', { clusterId: id }),
       clusters:          dispatch('management/findAll', {
         type: MANAGEMENT.CLUSTER,
         opt:  { force: true }
@@ -171,6 +174,43 @@ export default {
         isMultiCluster: true,
         isRancher:      true,
       }, { root: true });
+    }
+  },
+
+  /**
+   * Finds out whether this cluster's Harvester API is served from Steve's SQL
+   * cache, which needs other filters. The server version and the schemas can't
+   * tell: the cache can be turned off (`HARVESTER_SQL_CACHE`), and the schemas
+   * stay the same. The filtering itself can: `=` matches a part of the value
+   * without the cache, only the whole value with it.
+   *
+   * So filter on a part of the name of `server-version`, a setting that every
+   * user can read. The second name is the whole name of another one of these
+   * settings, which both APIs return. Without it, no result would also be the
+   * answer for a user who can't read the settings.
+   */
+  async detectSQLCache({
+    commit, dispatch, getters, rootGetters
+  }: any, { clusterId }: any) {
+    let servedFromSQLCache = null;
+
+    try {
+      const partOfName = HCI_SETTING.SERVER_VERSION.slice(0, -1);
+      const url = addParams(getters.urlFor(HCI.SETTING), { filter: `metadata.name=${ partOfName },metadata.name=${ HCI_SETTING.DEFAULT_STORAGE_CLASS }` });
+      const names = (await dispatch('request', { url })).data.map((setting: any) => setting.id);
+
+      if (names.includes(HCI_SETTING.SERVER_VERSION)) {
+        servedFromSQLCache = false;
+      } else if (names.length) {
+        servedFromSQLCache = true;
+      }
+    } catch (e: any) {
+      // Unknown, so the counts stay empty and the VM list isn't paged
+    }
+
+    // The cluster can be left while it's loading, see `watchFilteredCounts`
+    if (rootGetters.clusterId === clusterId) {
+      commit('setServedFromSQLCache', servedFromSQLCache);
     }
   },
 
