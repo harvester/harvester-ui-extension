@@ -3,7 +3,7 @@ process.env.TZ = 'UTC';
 
 // The setup follows the one of the Rancher dashboard and of the Rancher extension template (rancher/ui-plugin-examples)
 module.exports = {
-  roots:                  ['<rootDir>/pkg'],
+  roots:                  ['<rootDir>/pkg', '<rootDir>/scripts/e2e', '<rootDir>/cypress/support'],
   testEnvironment:        'jsdom',
   // Jest 28+ (jest-environment-jsdom) defaults package resolution to the "browser" export condition, which makes
   // packages like @vue/test-utils resolve their browser (global-Vue) build and throw "Vue is not defined".

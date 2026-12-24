@@ -19,6 +19,8 @@ env:
   GIT_REPO: ${{github.repository}}
   GIT_COMMIT: ${{github.sha}}
   REPO: ${{github.event.repository.name || ''}}
+  # The builds don't run Cypress, so they don't need its binary
+  CYPRESS_INSTALL_BINARY: 0
 
 jobs:
   build-and-upload-hosted:
