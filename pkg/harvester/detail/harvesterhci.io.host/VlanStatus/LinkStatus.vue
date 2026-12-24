@@ -2,6 +2,7 @@
 import LabelValue from '@shell/components/LabelValue';
 
 import { _CREATE } from '@shell/config/query-params';
+import { formatLinkSpeed } from '../../../utils/link-speed';
 
 export default {
   name: 'LinkStatus',
@@ -17,6 +18,13 @@ export default {
     mode: {
       type:    String,
       default: _CREATE,
+    },
+  },
+
+  computed: {
+    speed() {
+      // Some drivers keep reporting the last speed after the link goes down.
+      return this.value.state === 'down' ? '' : formatLinkSpeed(this.value.speed);
     },
   },
 };
@@ -53,6 +61,15 @@ export default {
       </div>
     </div>
     <div class="row mt-10">
+      <div
+        v-if="speed"
+        class="col span-6"
+      >
+        <LabelValue
+          :name="t('harvester.fields.linkSpeed')"
+          :value="speed"
+        />
+      </div>
       <div
         v-if="value.promiscuous === 'true'"
         class="col span-6"
