@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2018",
+    "module": "ES2020",
+    "moduleResolution": "Node",
+    "lib": [
+      "ES2020",
+      "DOM"
+    ],
+    "esModuleInterop": true,
+    "strict": true,
+    // @rancher/cypress ships its TypeScript sources, so they are checked with ours, and some of its
+    // parameters have no type
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": "..",
+    "types": [
+      "cypress",
+      "cypress-axe",
+      "cypress-real-events"
+    ],
+    "paths": {
+      "@/*": [
+        "*"
+      ]
+    }
+  },
+  "include": [
+    "./**/*.ts",
+    "../cypress.config.ts",
+    "../node_modules/@rancher/cypress/globals.d.ts",
+    "../node_modules/@rancher/cypress/support/commands/*.d.ts"
+  ]
+}
