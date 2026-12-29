@@ -196,7 +196,7 @@ describe('registerRestoreNotifications', () => {
     const callbacks = [];
 
     jest.spyOn(store, 'watch').mockImplementation((getter, callback) => callbacks.push(callback));
-    dispatch.mockImplementationOnce(() => Promise.reject(new Error('boom')));
+    dispatch.mockRejectedValueOnce(new Error('boom'));
 
     registerRestoreNotifications(store);
 

@@ -1,4 +1,3 @@
-/* eslint-env jest */
 import { createApp } from 'vue';
 import { config } from '@vue/test-utils';
 import i18n from '@shell/plugins/i18n';
