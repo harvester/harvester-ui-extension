@@ -14,7 +14,7 @@ import { HCI as HCI_ANNOTATIONS } from '@pkg/harvester/config/labels-annotations
 import { exceptionToErrorsArray } from '@shell/utils/error';
 import { allHash } from '@shell/utils/promise';
 import { STORAGE_CLASS } from '@shell/config/types';
-import { VM_IMAGE_FILE_FORMAT } from '../validators/vm-image';
+import { VM_IMAGE_FILE_FORMAT, getFilenameFromUrl } from '../validators/vm-image';
 import { OS } from '../mixins/harvester-vm';
 import { HCI } from '../types';
 import { LVM_DRIVER } from '../models/harvester/storage.k8s.io.storageclass';
@@ -360,7 +360,8 @@ export default {
     },
 
     setImageLabels(str) {
-      const suffixName = str?.split('/')?.pop() || str;
+      const isUrl = str && this.value.spec.sourceType === DOWNLOAD;
+      const suffixName = isUrl ? getFilenameFromUrl(str) : str?.split('/')?.pop() || str;
 
       const fileSuffix = suffixName?.split('.')?.pop()?.toLowerCase();
 

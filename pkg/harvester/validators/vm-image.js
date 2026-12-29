@@ -7,7 +7,7 @@ export const VM_IMAGE_FILE_FORMAT = ['qcow', 'qcow2', 'raw', 'img', 'iso'];
  * @param {string} url - The URL to parse
  * @returns {string} - The filename without query params or fragments
  */
-function getFilenameFromUrl(url) {
+export function getFilenameFromUrl(url) {
   try {
     // Try to parse as a full URL
     const urlObj = new URL(url);
