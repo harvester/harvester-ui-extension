@@ -94,6 +94,9 @@ const FEATURE_FLAGS = {
     'vpcEgressGateway',
     'staticHugepages',
   ],
+  'v1.10.1': [
+    'longhornV2VolumeEncryption',
+  ],
 };
 
 const generateFeatureFlags = () => {

@@ -27,7 +27,9 @@ const {
   CSI_NODE_PUBLISH_SECRET_NAME,
   CSI_NODE_PUBLISH_SECRET_NAMESPACE,
   CSI_NODE_STAGE_SECRET_NAME,
-  CSI_NODE_STAGE_SECRET_NAMESPACE
+  CSI_NODE_STAGE_SECRET_NAMESPACE,
+  CSI_NODE_EXPAND_SECRET_NAME,
+  CSI_NODE_EXPAND_SECRET_NAMESPACE
 } = CSI_SECRETS;
 
 export default {
@@ -190,9 +192,11 @@ export default {
           [CSI_PROVISIONER_SECRET_NAME]:       name,
           [CSI_NODE_PUBLISH_SECRET_NAME]:      name,
           [CSI_NODE_STAGE_SECRET_NAME]:        name,
+          [CSI_NODE_EXPAND_SECRET_NAME]:       name,
           [CSI_PROVISIONER_SECRET_NAMESPACE]:  namespace,
           [CSI_NODE_PUBLISH_SECRET_NAMESPACE]: namespace,
-          [CSI_NODE_STAGE_SECRET_NAMESPACE]:   namespace
+          [CSI_NODE_STAGE_SECRET_NAMESPACE]:   namespace,
+          [CSI_NODE_EXPAND_SECRET_NAMESPACE]:  namespace
         };
       }
     },
@@ -328,7 +332,7 @@ export default {
         :label="t('harvester.storage.volumeEncryption')"
         :mode="mode"
         :options="volumeEncryptionOptions"
-        :disabled="true"
+        :disabled="!value.longhornV2VolumeEncryptionFeatureEnabled"
       />
     </div>
     <div
