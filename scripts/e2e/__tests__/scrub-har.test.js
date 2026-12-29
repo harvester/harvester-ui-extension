@@ -213,6 +213,7 @@ describe('scrubHar', () => {
 
     expect(leaks).toStrictEqual([]);
     // Not toBe: a diff of 5 MB says nothing
+    // eslint-disable-next-line jest/prefer-equality-matcher
     expect(`${ json }\n` === committed).toBe(true);
   });
 });
