@@ -94,6 +94,9 @@ const FEATURE_FLAGS = {
     'vpcEgressGateway',
     'staticHugepages',
   ],
+  'v1.11.0': [
+    'storageMigrationNewVolume',
+  ],
 };
 
 const generateFeatureFlags = () => {
