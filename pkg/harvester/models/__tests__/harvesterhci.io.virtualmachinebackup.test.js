@@ -40,4 +40,33 @@ describe('class HciVmBackup', () => {
   ])('should label type %s as %s', (type, label) => {
     expect(createBackup(type).backup.backupTypeLabel).toBe(label);
   });
+
+  describe('stateDescription', () => {
+    function backupWithStatus(status) {
+      const backup = Object.create(HciVmBackup.prototype);
+
+      Object.assign(backup, { status });
+
+      return backup;
+    }
+
+    it('should show the error of a failed backup', () => {
+      const backup = backupWithStatus({
+        readyToUse: false,
+        error:      { message: 'failed to create volume snapshot' },
+        conditions: [{ type: 'InProgress', status: 'False' }, {
+          type: 'Ready', status: 'False', message: 'Not Ready'
+        }],
+      });
+
+      expect(backup.state).toBe('error');
+      expect(backup.stateDescription).toBe('failed to create volume snapshot');
+    });
+
+    it('should not show an old error once the backup is ready', () => {
+      const backup = backupWithStatus({ readyToUse: true, error: { message: 'old error' } });
+
+      expect(backup.stateDescription).toBeUndefined();
+    });
+  });
 });

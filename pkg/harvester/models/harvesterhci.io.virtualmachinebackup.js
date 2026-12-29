@@ -112,6 +112,15 @@ export default class HciVmBackup extends HarvesterResource {
     });
   }
 
+  // On failure the controller writes the cause to status.error, while the Ready condition only says "Not Ready"
+  get stateDescription() {
+    if (!this.status?.readyToUse && this.status?.error?.message) {
+      return this.status.error.message;
+    }
+
+    return super.stateDescription;
+  }
+
   get state() {
     let out = 'Pending';
     const conditions = get(this, 'status.conditions');
