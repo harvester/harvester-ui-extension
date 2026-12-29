@@ -420,6 +420,7 @@ harvester:
     memory: Memory
     virtualName: Virtual machine name
     promiscuous: Promiscuous
+    linkSpeed: Link speed
     ipv4Address: IPv4 address
     filterLabels: Filter labels
     filterSchedule: Filter schedule

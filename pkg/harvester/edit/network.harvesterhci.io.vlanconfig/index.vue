@@ -21,6 +21,7 @@ import { allHash } from '@shell/utils/promise';
 import { HOSTNAME } from '@shell/config/labels-annotations';
 import { matching } from '@shell/utils/selector';
 import { HCI } from '../../types';
+import { formatLinkSpeedRange } from '../../utils/link-speed';
 
 import NodeSelector from './NodeSelector';
 
@@ -188,22 +189,29 @@ export default {
 
           set(map, `${ nic.name }.total`, 1);
           set(map, `${ nic.name }.down`, nic.state === 'down' ? 1 : 0);
+          set(map, `${ nic.name }.speeds`, nic.state === 'down' ? [] : [nic.speed]);
         } else if (findBy(out, 'name', nic.name)) {
           set(map, `${ nic.name }.total`, map[nic.name].total + 1);
           set(map, `${ nic.name }.down`, nic.state === 'down' ? map[nic.name].down + 1 : map[nic.name].down);
+          if (nic.state !== 'down') {
+            map[nic.name].speeds.push(nic.speed);
+          }
         }
       });
 
       return out.filter((o) => !map[o.name].masterIndex).map((o) => {
-        let label = '';
+        let status = '';
 
         if (map[o.name].down === 0) {
-          label = `${ o.name } (Up)`;
+          status = 'Up';
         } else if (map[o.name].total === 1) {
-          label = `${ o.name } (Down)`;
+          status = 'Down';
         } else {
-          label = `${ o.name } (${ map[o.name].down }/${ map[o.name].total } Down)`;
+          status = `${ map[o.name].down }/${ map[o.name].total } Down`;
         }
+
+        const speed = formatLinkSpeedRange(map[o.name].speeds);
+        const label = speed ? `${ o.name } (${ status }, ${ speed })` : `${ o.name } (${ status })`;
 
         return {
           label,
