@@ -94,6 +94,7 @@ const FEATURE_FLAGS = {
     'vpcEgressGateway',
     'staticHugepages',
   ],
+  'v1.11.0': [],
 };
 
 const generateFeatureFlags = () => {
