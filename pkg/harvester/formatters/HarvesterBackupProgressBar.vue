@@ -17,6 +17,14 @@ export default {
       return this.value?.percentage === undefined;
     },
     status() {
+      if (typeof this.value?.complete === 'boolean') {
+        if (this.value.complete) {
+          return 'complete';
+        }
+
+        return this.value.percentage ? 'progress' : 'starting';
+      }
+
       switch (this.value?.percentage) {
       case 0:
         return 'starting';

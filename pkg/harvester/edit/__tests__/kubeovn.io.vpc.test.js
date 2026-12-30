@@ -1,7 +1,8 @@
+import { mount } from '@vue/test-utils';
 import EditVPC from '../kubeovn.io.vpc/index.vue';
 
 const { validateBfdPort, bfdPortIPError, applyBfdPort } = EditVPC.methods;
-const { validationPassed, gatewaysNeedingBfdPort } = EditVPC.computed;
+const { validationPassed, gatewaysNeedingBfdPort, bfdPortErrors } = EditVPC.computed;
 
 const t = (key) => key;
 
@@ -77,6 +78,39 @@ describe('edit: kubeovn.io.vpc', () => {
     })).toBe(passed);
   });
 
+  it.each([
+    ['the feature is on', true, ['error']],
+    ['the feature is off, the tab being hidden', false, []],
+  ])('should report the BFD port errors only while %s', (_, egressGatewayEnabled, errors) => {
+    expect(bfdPortErrors.call({
+      isView: false, egressGatewayEnabled, validateBfdPort: () => ['error']
+    })).toStrictEqual(errors);
+  });
+
+  it.each([
+    ['the feature is off, leaving the hidden BFD port untouched', false, true, 0],
+    ['the feature is on, blocked by the invalid BFD port', true, false, 1],
+  ])('should save a VPC with an enabled BFD port without an IP while %s', async(_, egressGatewayEnabled, saved, errorCount) => {
+    const save = jest.fn();
+    const done = jest.fn();
+    const buttonCb = jest.fn();
+    const spec = { bfdPort: { enabled: true } };
+    const context = createContext({
+      egressGatewayEnabled, done, errors: []
+    }, spec, { save });
+
+    context.validateBfdPort = validateBfdPort;
+    context.applyBfdPort = applyBfdPort;
+    context.bfdPortErrors = bfdPortErrors.call(context);
+
+    await EditVPC.methods.saveVpc.call(context, buttonCb);
+
+    expect(save).toHaveBeenCalledTimes(saved ? 1 : 0);
+    expect(buttonCb).toHaveBeenCalledWith(saved);
+    expect(context.errors).toHaveLength(errorCount);
+    expect(spec.bfdPort).toStrictEqual({ enabled: true });
+  });
+
   it('should list the gateways that need the BFD port only while it is disabled', () => {
     const bfdEgressGateways = [{ id: 'default/gateway1' }];
 
@@ -95,5 +129,36 @@ describe('edit: kubeovn.io.vpc', () => {
 
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain(errorKey);
+  });
+
+  it.each([
+    [true, ['staticRoutes', 'vpcPeerings', 'bfdPort']],
+    [false, ['staticRoutes', 'vpcPeerings']],
+  ])('should show the tabs of a VPC form with the egress gateway feature %s', (enabled, tabs) => {
+    const wrapper = mount(EditVPC, {
+      props:  {
+        value: {
+          metadata: { name: 'commonvpc' }, spec: { bfdPort: { enabled: true, ip: '10.255.255.255' } }, subnetResources: [], bfdEgressGateways: []
+        },
+        mode: 'create'
+      },
+      global: {
+        stubs: {
+          CruResource:       { template: '<div><slot /></div>' },
+          ResourceTabs:      { template: '<div><slot /></div>' },
+          Tab:               { props: ['name'], template: '<div class="tab" :data-name="name" />' },
+          NameNsDescription: true,
+          Loading:           true,
+        },
+        mocks: {
+          t:           (key) => key,
+          $route:      { name: 'harvester-c-cluster-resource-create' },
+          $fetchState: { pending: false },
+          $store:      { getters: { 'harvester-common/getFeatureEnabled': () => enabled, currentProduct: { inStore: 'harvester' } } },
+        },
+      },
+    });
+
+    expect(wrapper.findAll('.tab').map((tab) => tab.attributes('data-name'))).toStrictEqual(tabs);
   });
 });

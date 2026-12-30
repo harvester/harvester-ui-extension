@@ -41,3 +41,21 @@ export function getFsFreezeDeadlineOptions(t) {
     }
   ];
 }
+
+export function restoreErrorMessage(restore) {
+  const conditions = restore?.status?.conditions || [];
+  const error = conditions.find((c) => c.type === 'InProgress' && c.status === 'False' && c.reason === 'Error');
+
+  return error?.message || '';
+}
+
+export function isRestoreRunning(restore) {
+  return !restore.isComplete && !restoreErrorMessage(restore);
+}
+
+export function restorePhase(restore) {
+  const conditions = restore?.status?.conditions || [];
+  const progressing = conditions.find((c) => c.type === 'InProgress' && c.status === 'True');
+
+  return progressing?.message || '';
+}

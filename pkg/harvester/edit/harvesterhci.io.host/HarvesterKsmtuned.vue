@@ -65,7 +65,7 @@ export default {
     });
 
     this.enableMergeAcrossNodes = !!this.ksmtuned.spec?.mergeAcrossNodes;
-    this.spec = this.ksmtuned.spec;
+    this.spec = clone(this.ksmtuned.spec);
     this.originSpec = clone(this.ksmtuned.spec);
   },
 
@@ -108,6 +108,8 @@ export default {
         return;
       }
 
+      const prevSpec = this.ksmtuned['spec'];
+
       this.spec.mergeAcrossNodes = this.enableMergeAcrossNodes ? 1 : 0;
       this.ksmtuned['spec'] = this.spec;
 
@@ -117,6 +119,9 @@ export default {
             title:   this.t('harvester.notification.title.error'),
             message: reason?.message
           }, { root: true });
+
+          // restore the old spec, else the value that was rejected persists in the UI
+          this.ksmtuned['spec'] = prevSpec;
 
           return Promise.reject(new Error('saveKsmtuned error'));
         }

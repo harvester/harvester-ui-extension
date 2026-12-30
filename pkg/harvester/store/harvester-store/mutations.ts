@@ -11,9 +11,18 @@ export default {
     state.filteredCounts = { ...state.filteredCounts, [name]: count };
   },
 
+  filteredCountRejected(state: any, name: string) {
+    state.rejectedFilteredCounts = { ...state.rejectedFilteredCounts, [name]: true };
+  },
+
   // Keeps `filteredCountRequests`, so that a response of the previous cluster is still outdated
   resetFilteredCounts(state: any) {
     state.filteredCounts = {};
+    state.rejectedFilteredCounts = {};
+  },
+
+  setServedFromSQLCache(state: any, servedFromSQLCache: boolean | null) {
+    state.servedFromSQLCache = servedFromSQLCache;
   },
 
   setFilteredCountWatchers(state: any, unwatchers: (() => void)[]) {

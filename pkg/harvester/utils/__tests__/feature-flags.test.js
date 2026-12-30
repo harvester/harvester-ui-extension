@@ -26,6 +26,11 @@ describe('featureEnabled', () => {
     expect(featureEnabled('repositoryStorageClass', 'v1.10.0')).toBe(true);
   });
 
+  it('should enable vpcEgressGateway only from Harvester v1.10.0', () => {
+    expect(featureEnabled('vpcEgressGateway', 'v1.9.1')).toBe(false);
+    expect(featureEnabled('vpcEgressGateway', 'v1.10.0')).toBe(true);
+  });
+
   it('should return false for unknown features', () => {
     expect(featureEnabled('doesNotExist', 'v1.8.0')).toBe(false);
   });

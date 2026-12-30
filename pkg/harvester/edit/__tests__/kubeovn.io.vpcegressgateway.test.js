@@ -1,3 +1,4 @@
+import { shallowMount } from '@vue/test-utils';
 import EditVpcEgressGateway from '../kubeovn.io.vpcegressgateway.vue';
 
 const {
@@ -448,5 +449,45 @@ describe('edit: kubeovn.io.vpcegressgateway', () => {
       query:  { mode: 'edit' },
       hash:   '#bfdPort',
     });
+  });
+});
+
+describe('edit: kubeovn.io.vpcegressgateway, feature flag', () => {
+  function mountForm(featureEnabled) {
+    return shallowMount(EditVpcEgressGateway, {
+      props:  { value: { metadata: {}, spec: {} }, mode: 'create' },
+      global: {
+        stubs: {
+          Banner:      { props: ['label'], template: '<div class="banner">{{ label }}</div>' },
+          CruResource: { template: '<div class="cru"><slot /></div>' },
+        },
+        mocks: {
+          t:           (key) => key,
+          $route:      { name: 'harvester-c-cluster-resource-create' },
+          $fetchState: { pending: false },
+          $store:      {
+            getters: {
+              'harvester-common/getFeatureEnabled': () => featureEnabled,
+              currentProduct:                       { inStore: 'harvester' },
+              'harvester/all':                      () => [],
+            },
+          },
+        },
+      },
+    });
+  }
+
+  it('should show the unsupported banner instead of the form while the feature is off', () => {
+    const wrapper = mountForm(false);
+
+    expect(wrapper.find('.banner').text()).toBe('harvester.egressGateway.unsupported');
+    expect(wrapper.find('.cru').exists()).toBe(false);
+  });
+
+  it('should show the form without the banner while the feature is on', () => {
+    const wrapper = mountForm(true);
+
+    expect(wrapper.find('.cru').exists()).toBe(true);
+    expect(wrapper.find('.banner').exists()).toBe(false);
   });
 });
