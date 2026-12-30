@@ -11,6 +11,17 @@ const baseConfigureWebpack = baseConfig.configureWebpack;
 module.exports = {
   ...baseConfig,
 
+  devServer: {
+    ...baseConfig.devServer,
+    client: {
+      ...baseConfig.devServer.client,
+      webSocketURL: {
+        ...baseConfig.devServer.client.webSocketURL,
+        port: 0,
+      },
+    },
+  },
+
   configureWebpack(webpackConfig) {
     if (typeof baseConfigureWebpack === 'function') {
       baseConfigureWebpack(webpackConfig);
